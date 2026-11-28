@@ -180,15 +180,6 @@ async function callChatterbox(
     voiceKey: string,
     params: { temperature: number; topP: number; topK: number; repetitionPenalty: number },
 ): Promise<ArrayBuffer> {
-    const fastTts = process.env.FAST_TTS_API_URL?.replace(/\/$/, "");
-    for (const candidate of [fastTts, "https://dtug20--textone-pipeline-serve.modal.run"]) {
-        if (!candidate) continue;
-        try {
-            return await synthesizeWithPiper(candidate, text, "en");
-        } catch {
-            // Try next candidate or fall back to Chatterbox GPU endpoint.
-        }
-    }
     const res = await fetch(`${env.CHATTERBOX_API_URL}/generate`, {
         method: "POST",
         headers: {
@@ -217,76 +208,12 @@ async function callChatterbox(
     return res.arrayBuffer();
 }
 
-function spokenPieces(text: string) {
-    const limit = 900;
-    const pieces: string[] = [];
-    let rest = text.trim();
-    while (rest.length > limit) {
-        const cut = Math.max(rest.lastIndexOf("\n", limit), rest.lastIndexOf(". ", limit), rest.lastIndexOf(" ", limit));
-        const at = cut > 0 ? cut : limit;
-        pieces.push(rest.slice(0, at).trim());
-        rest = rest.slice(at).trim();
-    }
-    if (rest) pieces.push(rest);
-    return pieces;
-}
-
-function joinWav(parts: Buffer[]) {
-    if (parts.length === 1) return parts[0];
-    const pcm = parts.map(part => {
-        const marker = part.indexOf("data");
-        const size = marker >= 0 ? part.readUInt32LE(marker + 4) : 0;
-        return marker >= 0 ? part.subarray(marker + 8, marker + 8 + size) : part.subarray(44);
-    });
-    const body = Buffer.concat(pcm);
-    const header = Buffer.from(parts[0].subarray(0, 44));
-    header.writeUInt32LE(36 + body.length, 4);
-    header.writeUInt32LE(body.length, 40);
-    return Buffer.concat([header, body]);
-}
-
-async function synthesizeWithPiper(endpoint: string, text: string, language: "vi" | "en" = "vi"): Promise<ArrayBuffer> {
-    const wavs: Buffer[] = [];
-    const lengthScale = language === "vi" ? 0.76 : 0.92;
-    const timeoutMs = endpoint.includes("192.168.") ? 2500 : 20000;
-    for (const piece of spokenPieces(text)) {
-        const res = await fetch(`${endpoint}/synthesize`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ text: piece, length_scale: lengthScale, language }),
-            signal: AbortSignal.timeout(timeoutMs),
-        });
-        if (!res.ok) {
-            const detail = await res.text();
-            throw new TRPCError({
-                code: "INTERNAL_SERVER_ERROR",
-                message: `TTS error ${res.status}: ${detail}`,
-            });
-        }
-        wavs.push(Buffer.from(await res.arrayBuffer()));
-    }
-    const wav = joinWav(wavs);
-    if (wav.length < 44 || wav.toString("ascii", 0, 4) !== "RIFF") {
-        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "TTS returned invalid audio" });
-    }
-    return Uint8Array.from(wav).buffer;
-}
-
 // ── Viterbox (Vietnamese + code-switching) ──────────────────────────────────
 async function callViterbox(
     text: string,
     voiceKey: string,
     params: { temperature: number; topP: number; repetitionPenalty: number },
 ): Promise<ArrayBuffer> {
-    const fastTts = process.env.FAST_TTS_API_URL?.replace(/\/$/, "");
-    for (const candidate of [fastTts, "https://dtug20--textone-pipeline-serve.modal.run"]) {
-        if (!candidate) continue;
-        try {
-            return await synthesizeWithPiper(candidate, text, "vi");
-        } catch {
-            // Try next candidate or fall back to Viterbox GPU endpoint.
-        }
-    }
     const res = await fetch(`${env.VITERBOX_API_URL}/generate`, {
         method: "POST",
         headers: {
