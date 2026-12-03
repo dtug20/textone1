@@ -8,6 +8,7 @@ import { useMutation } from "@tanstack/react-query";
 
 import { useAppForm } from "@/hooks/use-app-form";
 import { useTRPC } from "@/trpc/client";
+import { emphasisSchema } from "../data/emphasis";
 
 export const ttsFormSchema = z.object({
     text: z.string().min(1, "Please enter some text"),
@@ -16,6 +17,7 @@ export const ttsFormSchema = z.object({
     topP: z.number(),
     topK: z.number(),
     repetitionPenalty: z.number(),
+    emphasis: emphasisSchema.nullable(),
 });
 
 export type TTSFormValues = z.infer<typeof ttsFormSchema>;
@@ -27,6 +29,7 @@ export const defaultTTSValues: TTSFormValues = {
     topP: 0.95,
     topK: 1000,
     repetitionPenalty: 1.2,
+    emphasis: null,
 };
 
 export const ttsFormOptions = formOptions({
@@ -54,13 +57,21 @@ export function TextToSpeechForm({
         },
         onSubmit: async ({ value }) => {
             try {
+                const text = value.text.trim();
+                const leftTrimmed = value.text.length - value.text.trimStart().length;
+                const emphasis = value.emphasis ? {
+                    ...value.emphasis,
+                    start: value.emphasis.start - leftTrimmed,
+                    end: value.emphasis.end - leftTrimmed,
+                } : null;
                 const data = await createMutation.mutateAsync({
-                    text: value.text.trim(),
+                    text,
                     voiceId: value.voiceId,
                     temperature: value.temperature,
                     topP: value.topP,
                     topK: value.topK,
                     repetitionPenalty: value.repetitionPenalty,
+                    emphasis,
                 });
 
                 toast.success("Audio generated successfully!");

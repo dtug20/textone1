@@ -12,6 +12,11 @@ export const env = createEnv({
         CHATTERBOX_API_URL: z.url(),
         CHATTERBOX_API_KEY: z.string().min(1),
         VITERBOX_API_URL: z.url(),
+        // Optional short-audio alignment and editing service for marked text spans.
+        PROSODY_API_URL: z.url().optional(),
+        PROSODY_API_KEY: z.string().min(1).optional(),
+        PROSODY_PITCH_ENABLED: z.enum(["true", "false"]).optional(),
+        TTS_TIMING_ENABLED: z.enum(["true", "false"]).optional(),
         // Resident Piper voice on the LAN GPU host. Vietnamese synthesis uses it
         // when set; English keeps the Chatterbox endpoint.
         FAST_TTS_API_URL: z.url().optional(),
@@ -24,3 +29,6 @@ export const env = createEnv({
     },
     skipValidation: !!process.env.SKIP_ENV_VALIDATION,
 });
+
+export const prosodyPitchEnabled = env.PROSODY_PITCH_ENABLED === "true" &&
+    Boolean(env.PROSODY_API_URL && env.PROSODY_API_KEY);

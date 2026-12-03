@@ -1,11 +1,12 @@
-import * as Sentry from '@sentry/node';
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { prisma } from "@/lib/db";
-import { env } from "@/lib/env";
+import { env, prosodyPitchEnabled } from "@/lib/env";
 import { uploadAudio } from "@/lib/r2";
-import { detectLanguage, isMixedLanguage } from "@/lib/language-detection";
+import { detectLanguage } from "@/lib/language-detection";
 import { TEXT_MAX_LENGTH } from "@/features/text-to-speech/data/constants";
+import { emphasisSchema, isWholePhrase, punctuationPrompt, type EmphasisSelection } from "@/features/text-to-speech/data/emphasis";
+import { reserveTtsRequest } from "@/lib/tts-request-quota";
 import { createTRPCRouter, orgProcedure } from "../init";
 
 export const generationsRouter = createTRPCRouter({
@@ -19,6 +20,7 @@ export const generationsRouter = createTRPCRouter({
                 },
                 omit: {
                     orgId: true,
+                    r2ObjectKey: true,
                 },
             });
 
@@ -26,7 +28,7 @@ export const generationsRouter = createTRPCRouter({
 
             return {
                 ...generation,
-                audioUrl: `${env.NEXT_PUBLIC_R2_PUBLIC_URL}/${generation.r2ObjectKey}`,
+                audioUrl: `/api/audio/${generation.id}`,
             };
         }),
 
@@ -52,9 +54,37 @@ export const generationsRouter = createTRPCRouter({
                 topP: z.number().min(0).max(1).default(0.95),
                 topK: z.number().min(1).max(10000).default(1000),
                 repetitionPenalty: z.number().min(1).max(2).default(1.2),
+                emphasis: emphasisSchema.nullable().optional(),
             })
         )
         .mutation(async ({ input, ctx }) => {
+            const startedAt = Date.now();
+            const emphasis = input.emphasis ?? null;
+            const phrase = emphasis ? input.text.slice(emphasis.start, emphasis.end).trim() : null;
+            if (emphasis && (
+                input.text.length > 300 ||
+                emphasis.end > input.text.length ||
+                emphasis.start >= emphasis.end ||
+                !isWholePhrase(input.text, emphasis.start, emphasis.end) ||
+                !phrase || phrase.length > 100 ||
+                phrase.split(/\s+/).length > 12 ||
+                input.text.split(phrase).length !== 2
+            )) {
+                throw new TRPCError({ code: "BAD_REQUEST", message: "Select one unique phrase in text of at most 300 characters." });
+            }
+            const detectedLang = detectLanguage(input.text);
+            const punctuatedText = emphasis?.mode === "punctuation"
+                ? punctuationPrompt(input.text, emphasis.start)
+                : null;
+            if (emphasis?.mode === "punctuation" && (detectedLang !== "vi" || !punctuatedText)) {
+                throw new TRPCError({ code: "BAD_REQUEST", message: "Comma emphasis needs a Vietnamese phrase after a word boundary." });
+            }
+            if (emphasis?.mode === "gain" && (!env.PROSODY_API_URL || !env.PROSODY_API_KEY)) {
+                throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Voice emphasis is not configured on this server." });
+            }
+            if (emphasis?.mode === "pitch" && !prosodyPitchEnabled) {
+                throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Chỉnh cao độ chưa được bật trên máy chủ này." });
+            }
             const voice = await prisma.voice.findUnique({
                 where: {
                     id: input.voiceId,
@@ -83,28 +113,30 @@ export const generationsRouter = createTRPCRouter({
                 });
             }
 
-            // ── Language detection (server-side, authoritative) ─────────────
-            const detectedLang = detectLanguage(input.text);
-            const isMixed = isMixedLanguage(input.text);
-            const useViterbox = detectedLang === "vi" || voice.language.toLowerCase().startsWith("vi");
+            if (!await reserveTtsRequest(ctx.orgId)) {
+                throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Too many TTS requests. Please try again shortly." });
+            }
 
-            Sentry.logger.info("Generation started", {
-                orgId: ctx.orgId,
-                voiceId: input.voiceId,
-                textLength: input.text.length,
-                engine: useViterbox ? "viterbox" : "chatterbox",
-                detectedLang,
-                isMixed,
-            });
+            // ── Language detection (server-side, authoritative) ─────────────
+            const useViterbox = detectedLang === "vi" || voice.language.toLowerCase().startsWith("vi");
+            const speechText = punctuatedText ?? input.text;
+            const synthesisAt = Date.now();
 
             // ── Route to the correct TTS service ────────────────────────────
             const audioBuffer = useViterbox
-                ? await callViterbox(input.text, voice.r2ObjectKey, input)
-                : await callChatterbox(input.text, voice.r2ObjectKey, input);
+                ? await callViterbox(speechText, voice.r2ObjectKey, input)
+                : await callChatterbox(speechText, voice.r2ObjectKey, input);
 
-            const buffer = Buffer.from(audioBuffer);
+            const prosodyAt = Date.now();
+            const rawBuffer = Buffer.from(audioBuffer);
+            const adjusted = emphasis && emphasis.mode !== "punctuation" && phrase
+                ? await applyEmphasis(rawBuffer, input.text, phrase, detectedLang, emphasis)
+                : null;
+            const buffer = adjusted?.audio ?? rawBuffer;
+            const storageAt = Date.now();
             let generationId: string | null = null;
             let r2ObjectKey: string | null = null;
+            let uploadMs = 0;
 
             try {
                 const generation = await prisma.generation.create({
@@ -119,6 +151,19 @@ export const generationsRouter = createTRPCRouter({
                         topP: input.topP,
                         topK: input.topK,
                         repetitionPenalty: input.repetitionPenalty,
+                        prosodySpec: emphasis?.mode === "punctuation" ? {
+                            version: 1,
+                            emphasis: { ...emphasis, promptMethod: "comma-before-phrase" },
+                        } : emphasis && adjusted ? {
+                            version: 1,
+                            emphasis: {
+                                ...emphasis,
+                                alignedStart: adjusted.alignedStart,
+                                alignedEnd: adjusted.alignedEnd,
+                                ...adjusted.details,
+                                alignmentModel: adjusted.alignmentModel,
+                            },
+                        } : undefined,
                     },
                     select: {
                         id: true,
@@ -128,22 +173,18 @@ export const generationsRouter = createTRPCRouter({
                 generationId = generation.id;
                 r2ObjectKey = `generations/orgs/${ctx.orgId}/${generation.id}`;
 
+                const uploadAt = Date.now();
                 await uploadAudio({
                     buffer,
                     key: r2ObjectKey,
                 });
+                uploadMs = Date.now() - uploadAt;
 
                 await prisma.generation.update({
                     where: { id: generationId },
                     data: { r2ObjectKey },
                 });
 
-                Sentry.logger.info("Audio generated", {
-                    orgId: ctx.orgId,
-                    generationId: generation.id,
-                    engine: useViterbox ? "viterbox" : "chatterbox",
-                    detectedLang,
-                });
             } catch {
                 if (generationId) {
                     await prisma.generation
@@ -152,12 +193,6 @@ export const generationsRouter = createTRPCRouter({
                         })
                         .catch(() => { });
                 }
-
-                Sentry.logger.error("Generation failed", {
-                    orgId: ctx.orgId,
-                    voiceId: input.voiceId,
-                    engine: useViterbox ? "viterbox" : "chatterbox",
-                });
 
                 throw new TRPCError({
                     code: "INTERNAL_SERVER_ERROR",
@@ -170,9 +205,100 @@ export const generationsRouter = createTRPCRouter({
                 message: "Failed to store generated audio",
             });
 
+            if (env.TTS_TIMING_ENABLED === "true") {
+                const completedAt = Date.now();
+                console.info("[tts-timing]", JSON.stringify({
+                    engine: useViterbox ? "viterbox" : "chatterbox",
+                    emphasis: emphasis?.mode ?? "none",
+                    textChars: input.text.length,
+                    audioBytes: buffer.length,
+                    setupMs: synthesisAt - startedAt,
+                    ttsMs: prosodyAt - synthesisAt,
+                    prosodyMs: adjusted ? storageAt - prosodyAt : 0,
+                    prosodyStagesMs: adjusted?.timingMs,
+                    databaseMs: completedAt - storageAt - uploadMs,
+                    uploadMs,
+                    totalMs: completedAt - startedAt,
+                }));
+            }
+
             return { id: generationId };
         }),
 });
+
+async function applyEmphasis(
+    audio: Buffer,
+    text: string,
+    phrase: string,
+    language: "vi" | "en",
+    emphasis: EmphasisSelection,
+) {
+    if (!env.PROSODY_API_URL || !env.PROSODY_API_KEY || audio.length > 3_000_000) {
+        throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Voice emphasis is unavailable for this audio." });
+    }
+    const settings = emphasis.mode === "pitch"
+        ? { pitchSemitones: emphasis.pitchSemitones }
+        : { gainDb: emphasis.gainDb };
+    let response: Response;
+    try {
+        response = await fetch(`${env.PROSODY_API_URL.replace(/\/$/, "")}/emphasize`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "x-api-key": env.PROSODY_API_KEY },
+            body: JSON.stringify({ audioBase64: audio.toString("base64"), text, phrase, language, ...settings }),
+            signal: AbortSignal.timeout(60_000),
+        });
+    } catch {
+        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Voice emphasis service did not respond." });
+    }
+    if (!response.ok) {
+        await response.body?.cancel();
+        throw new TRPCError({
+            code: response.status === 422 ? "BAD_REQUEST" : "INTERNAL_SERVER_ERROR",
+            message: response.status === 422
+                ? "Không áp dụng được mức nhấn cho đoạn này. Hãy thử chọn một cụm ngắn, rõ hơn."
+                : "Voice emphasis failed. Please try again.",
+        });
+    }
+    const result = z.object({
+        audioBase64: z.string().min(1).max(4_100_000),
+        alignedStart: z.number().nonnegative(),
+        alignedEnd: z.number().positive(),
+        appliedGainDb: z.number().positive().max(2.5).optional(),
+        pitchSemitones: z.union([z.literal(1), z.literal(2)]).optional(),
+        alignmentModel: z.string().min(1).max(150),
+        timingMs: z.object({
+            queued: z.number().int().nonnegative(),
+            modelLoad: z.number().int().nonnegative(),
+            alignment: z.number().int().nonnegative(),
+            edit: z.number().int().nonnegative(),
+            encode: z.number().int().nonnegative(),
+        }).optional(),
+    }).safeParse(await response.json().catch(() => null));
+    if (!result.success || result.data.alignedEnd <= result.data.alignedStart ||
+        !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(result.data.audioBase64)) {
+        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Voice emphasis returned invalid audio." });
+    }
+    const details = emphasis.mode === "pitch" && result.data.pitchSemitones === emphasis.pitchSemitones
+        ? { pitchSemitones: result.data.pitchSemitones }
+        : emphasis.mode !== "pitch" && result.data.appliedGainDb !== undefined
+            ? { appliedGainDb: result.data.appliedGainDb }
+            : null;
+    if (!details) {
+        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Dịch vụ xử lý âm thanh chưa hỗ trợ mức nhấn đã chọn." });
+    }
+    const processed = Buffer.from(result.data.audioBase64, "base64");
+    if (!processed.length || processed.length > 3_000_000) {
+        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Voice emphasis returned invalid audio." });
+    }
+    return {
+        audio: processed,
+        alignedStart: result.data.alignedStart,
+        alignedEnd: result.data.alignedEnd,
+        details,
+        alignmentModel: result.data.alignmentModel,
+        timingMs: result.data.timingMs,
+    };
+}
 
 // ── Chatterbox Turbo (English-optimized) ────────────────────────────────────
 async function callChatterbox(
@@ -180,15 +306,6 @@ async function callChatterbox(
     voiceKey: string,
     params: { temperature: number; topP: number; topK: number; repetitionPenalty: number },
 ): Promise<ArrayBuffer> {
-    const fastTts = process.env.FAST_TTS_API_URL?.replace(/\/$/, "");
-    for (const candidate of [fastTts, "https://dtug20--textone-pipeline-serve.modal.run"]) {
-        if (!candidate) continue;
-        try {
-            return await synthesizeWithPiper(candidate, text, "en");
-        } catch {
-            // Try next candidate or fall back to Chatterbox GPU endpoint.
-        }
-    }
     const res = await fetch(`${env.CHATTERBOX_API_URL}/generate`, {
         method: "POST",
         headers: {
@@ -207,69 +324,14 @@ async function callChatterbox(
     });
 
     if (!res.ok) {
-        const detail = await res.text();
+        await res.body?.cancel();
         throw new TRPCError({
             code: "INTERNAL_SERVER_ERROR",
-            message: `Chatterbox error ${res.status}: ${detail}`,
+            message: `Chatterbox error ${res.status}`,
         });
     }
 
     return res.arrayBuffer();
-}
-
-function spokenPieces(text: string) {
-    const limit = 900;
-    const pieces: string[] = [];
-    let rest = text.trim();
-    while (rest.length > limit) {
-        const cut = Math.max(rest.lastIndexOf("\n", limit), rest.lastIndexOf(". ", limit), rest.lastIndexOf(" ", limit));
-        const at = cut > 0 ? cut : limit;
-        pieces.push(rest.slice(0, at).trim());
-        rest = rest.slice(at).trim();
-    }
-    if (rest) pieces.push(rest);
-    return pieces;
-}
-
-function joinWav(parts: Buffer[]) {
-    if (parts.length === 1) return parts[0];
-    const pcm = parts.map(part => {
-        const marker = part.indexOf("data");
-        const size = marker >= 0 ? part.readUInt32LE(marker + 4) : 0;
-        return marker >= 0 ? part.subarray(marker + 8, marker + 8 + size) : part.subarray(44);
-    });
-    const body = Buffer.concat(pcm);
-    const header = Buffer.from(parts[0].subarray(0, 44));
-    header.writeUInt32LE(36 + body.length, 4);
-    header.writeUInt32LE(body.length, 40);
-    return Buffer.concat([header, body]);
-}
-
-async function synthesizeWithPiper(endpoint: string, text: string, language: "vi" | "en" = "vi"): Promise<ArrayBuffer> {
-    const wavs: Buffer[] = [];
-    const lengthScale = language === "vi" ? 0.76 : 0.92;
-    const timeoutMs = endpoint.includes("192.168.") ? 2500 : 20000;
-    for (const piece of spokenPieces(text)) {
-        const res = await fetch(`${endpoint}/synthesize`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ text: piece, length_scale: lengthScale, language }),
-            signal: AbortSignal.timeout(timeoutMs),
-        });
-        if (!res.ok) {
-            const detail = await res.text();
-            throw new TRPCError({
-                code: "INTERNAL_SERVER_ERROR",
-                message: `TTS error ${res.status}: ${detail}`,
-            });
-        }
-        wavs.push(Buffer.from(await res.arrayBuffer()));
-    }
-    const wav = joinWav(wavs);
-    if (wav.length < 44 || wav.toString("ascii", 0, 4) !== "RIFF") {
-        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "TTS returned invalid audio" });
-    }
-    return Uint8Array.from(wav).buffer;
 }
 
 // ── Viterbox (Vietnamese + code-switching) ──────────────────────────────────
@@ -278,15 +340,6 @@ async function callViterbox(
     voiceKey: string,
     params: { temperature: number; topP: number; repetitionPenalty: number },
 ): Promise<ArrayBuffer> {
-    const fastTts = process.env.FAST_TTS_API_URL?.replace(/\/$/, "");
-    for (const candidate of [fastTts, "https://dtug20--textone-pipeline-serve.modal.run"]) {
-        if (!candidate) continue;
-        try {
-            return await synthesizeWithPiper(candidate, text, "vi");
-        } catch {
-            // Try next candidate or fall back to Viterbox GPU endpoint.
-        }
-    }
     const res = await fetch(`${env.VITERBOX_API_URL}/generate`, {
         method: "POST",
         headers: {
@@ -310,10 +363,10 @@ async function callViterbox(
     });
 
     if (!res.ok) {
-        const detail = await res.text();
+        await res.body?.cancel();
         throw new TRPCError({
             code: "INTERNAL_SERVER_ERROR",
-            message: `Viterbox error ${res.status}: ${detail}`,
+            message: `Viterbox error ${res.status}`,
         });
     }
 

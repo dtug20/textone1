@@ -1,6 +1,7 @@
 import { TextToSpeechView } from "@/features/text-to-speech/views/text-to-speech-view";
 import type { Metadata } from "next";
 import { trpc, HydrateClient, prefetch } from "@/trpc/server";
+import { prosodyPitchEnabled } from "@/lib/env";
 
 export const metadata: Metadata = {
     title: "Text to Speech",
@@ -19,7 +20,7 @@ export default async function TextToSpeechPage({
 
     return (
         <HydrateClient>
-            <TextToSpeechView initialValues={{ text, voiceId }} />
+            <TextToSpeechView initialValues={{ text, voiceId }} pitchEnabled={prosodyPitchEnabled} />
         </HydrateClient>
     );
 };

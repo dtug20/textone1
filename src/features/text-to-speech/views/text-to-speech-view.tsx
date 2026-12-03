@@ -15,8 +15,10 @@ import { TTSVoicesProvider } from "../contexts/tts-voices-context";
 
 export function TextToSpeechView({
     initialValues,
+    pitchEnabled,
 }: {
     initialValues?: Partial<TTSFormValues>;
+    pitchEnabled: boolean;
 }) {
     const trpc = useTRPC();
 
@@ -47,7 +49,7 @@ export function TextToSpeechView({
             <TextToSpeechForm defaultValues={defaultValues}>
                 <div className="flex min-h-0 flex-1 overflow-hidden">
                     <div className="flex min-h-0 flex-1 flex-col">
-                        <TextInputPanel />
+                        <TextInputPanel pitchEnabled={pitchEnabled} />
                         <VoicePreviewPlaceholder />
                     </div>
                     <SettingsPanel />

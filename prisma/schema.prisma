@@ -22,6 +22,12 @@ model RealtimeSession {
   @@index([orgId, expiresAt])
 }
 
+model TtsRequestQuota {
+  orgId       String   @id
+  windowStart DateTime @default(now())
+  count       Int      @default(0)
+}
+
 enum VoiceVariant {
   SYSTEM
   CUSTOM
@@ -80,6 +86,7 @@ model Generation {
   topP              Float
   topK              Int
   repetitionPenalty Float
+  prosodySpec       Json?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
