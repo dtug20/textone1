@@ -3,7 +3,10 @@ import { NextResponse } from "next/server";
 
 const isPublicRoute = createRouteMatcher([
     "/sign-in(.*)",
-    "/sign-up(.*)"
+    "/sign-up(.*)",
+    "/voice-packs(.*)",
+    "/voice_packs.py",
+    "/api/voice-packs(.*)"
 ]);
 
 const isOrgSelectionRoute = createRouteMatcher([

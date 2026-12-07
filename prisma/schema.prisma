@@ -46,6 +46,7 @@ model Voice {
   id String @id @default(cuid())
 
   orgId String?
+  createdByUserId String?
 
   name        String
   description String?
@@ -53,6 +54,7 @@ model Voice {
   language    String        @default("en-US")
   variant     VoiceVariant
   r2ObjectKey String?
+  isWavReference Boolean?
 
   generations Generation[]
 
@@ -61,6 +63,55 @@ model Voice {
 
   @@index([variant])
   @@index([orgId])
+}
+
+enum VoicePackStatus {
+  DRAFT
+  PUBLISHED
+  REMOVED
+  HIDDEN
+}
+
+model VoicePack {
+  id                String          @id @default(cuid())
+  ownerOrgId        String
+  ownerUserId       String
+  sourceVoiceId     String
+  name              String
+  description       String?
+  language          String
+  category          VoiceCategory
+  license           String
+  attribution       String?
+  publicationKey    String?          @unique
+  status            VoicePackStatus @default(DRAFT)
+  r2ObjectKey       String
+  demoR2ObjectKey   String?
+  sha256            String
+  sizeBytes         Int
+  contentType       String
+  consentAcceptedAt DateTime
+  publishedAt       DateTime?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  reports           VoicePackReport[]
+
+  @@index([status, publishedAt])
+  @@index([ownerOrgId, createdAt])
+}
+
+model VoicePackReport {
+  id             String    @id @default(cuid())
+  packId         String
+  pack           VoicePack @relation(fields: [packId], references: [id], onDelete: Cascade)
+  reporterUserId String
+  reason         String
+  details        String?
+  createdAt      DateTime  @default(now())
+  resolvedAt     DateTime?
+
+  @@unique([packId, reporterUserId])
+  @@index([packId, resolvedAt])
 }
 
 model Generation {
