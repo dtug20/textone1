@@ -6,10 +6,14 @@ import { uploadAudio } from "@/lib/r2";
 import { detectLanguage } from "@/lib/language-detection";
 import { TEXT_MAX_LENGTH } from "@/features/text-to-speech/data/constants";
 import { emphasisSchema, isWholePhrase, punctuationPrompt, type EmphasisSelection } from "@/features/text-to-speech/data/emphasis";
+import { EMOTIONAL_TEXT_MAX_LENGTH, emotionSchema } from "@/features/text-to-speech/data/emotion";
+import { emotionalTtsConfig, generateEmotionalAudio } from "@/lib/emotional-tts";
 import { reserveTtsRequest } from "@/lib/tts-request-quota";
 import { createTRPCRouter, orgProcedure } from "../init";
 
 export const generationsRouter = createTRPCRouter({
+    capabilities: orgProcedure.query(() => ({ emotionalTts: Boolean(emotionalTtsConfig()) })),
+
     getById: orgProcedure
         .input(z.object({ id: z.string() }))
         .query(async ({ input, ctx }) => {
@@ -55,10 +59,13 @@ export const generationsRouter = createTRPCRouter({
                 topK: z.number().min(1).max(10000).default(1000),
                 repetitionPenalty: z.number().min(1).max(2).default(1.2),
                 emphasis: emphasisSchema.nullable().optional(),
+                emotion: emotionSchema.optional(),
             })
         )
         .mutation(async ({ input, ctx }) => {
             const startedAt = Date.now();
+            const emotion = input.emotion ?? "default";
+            const emotionConfig = emotion === "default" ? null : emotionalTtsConfig();
             const emphasis = input.emphasis ?? null;
             const phrase = emphasis ? input.text.slice(emphasis.start, emphasis.end).trim() : null;
             if (emphasis && (
@@ -76,6 +83,15 @@ export const generationsRouter = createTRPCRouter({
             const punctuatedText = emphasis?.mode === "punctuation"
                 ? punctuationPrompt(input.text, emphasis.start)
                 : null;
+            const speechText = punctuatedText ?? input.text;
+            if (emotion !== "default") {
+                if (!emotionConfig) {
+                    throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Tạo giọng cảm xúc chưa được bật trên máy chủ." });
+                }
+                if (detectedLang !== "vi" || speechText.trim().length > EMOTIONAL_TEXT_MAX_LENGTH) {
+                    throw new TRPCError({ code: "BAD_REQUEST", message: `Cảm xúc hỗ trợ văn bản tiếng Việt tối đa ${EMOTIONAL_TEXT_MAX_LENGTH} ký tự.` });
+                }
+            }
             if (emphasis?.mode === "punctuation" && (detectedLang !== "vi" || !punctuatedText)) {
                 throw new TRPCError({ code: "BAD_REQUEST", message: "Comma emphasis needs a Vietnamese phrase after a word boundary." });
             }
@@ -119,13 +135,15 @@ export const generationsRouter = createTRPCRouter({
 
             // ── Language detection (server-side, authoritative) ─────────────
             const useViterbox = detectedLang === "vi" || voice.language.toLowerCase().startsWith("vi");
-            const speechText = punctuatedText ?? input.text;
+            const engine = emotionConfig ? "indextts2" : useViterbox ? "viterbox" : "chatterbox";
             const synthesisAt = Date.now();
 
             // ── Route to the correct TTS service ────────────────────────────
-            const audioBuffer = useViterbox
-                ? await callViterbox(speechText, voice.r2ObjectKey, input)
-                : await callChatterbox(speechText, voice.r2ObjectKey, input);
+            const audioBuffer = emotionConfig && emotion !== "default"
+                ? await generateEmotionalAudio(emotionConfig, speechText, voice.r2ObjectKey, emotion)
+                : useViterbox
+                    ? await callViterbox(speechText, voice.r2ObjectKey, input)
+                    : await callChatterbox(speechText, voice.r2ObjectKey, input);
 
             const prosodyAt = Date.now();
             const rawBuffer = Buffer.from(audioBuffer);
@@ -133,6 +151,15 @@ export const generationsRouter = createTRPCRouter({
                 ? await applyEmphasis(rawBuffer, input.text, phrase, detectedLang, emphasis)
                 : null;
             const buffer = adjusted?.audio ?? rawBuffer;
+            const savedEmphasis = emphasis?.mode === "punctuation" ? {
+                ...emphasis, promptMethod: "comma-before-phrase",
+            } : emphasis && adjusted ? {
+                ...emphasis,
+                alignedStart: adjusted.alignedStart,
+                alignedEnd: adjusted.alignedEnd,
+                ...adjusted.details,
+                alignmentModel: adjusted.alignmentModel,
+            } : null;
             const storageAt = Date.now();
             let generationId: string | null = null;
             let r2ObjectKey: string | null = null;
@@ -145,24 +172,16 @@ export const generationsRouter = createTRPCRouter({
                         text: input.text,
                         voiceName: voice.name,
                         voiceId: voice.id,
-                        engine: useViterbox ? "viterbox" : "chatterbox",
+                        engine,
                         detectedLang,
                         temperature: input.temperature,
                         topP: input.topP,
                         topK: input.topK,
                         repetitionPenalty: input.repetitionPenalty,
-                        prosodySpec: emphasis?.mode === "punctuation" ? {
+                        prosodySpec: savedEmphasis || emotion !== "default" ? {
                             version: 1,
-                            emphasis: { ...emphasis, promptMethod: "comma-before-phrase" },
-                        } : emphasis && adjusted ? {
-                            version: 1,
-                            emphasis: {
-                                ...emphasis,
-                                alignedStart: adjusted.alignedStart,
-                                alignedEnd: adjusted.alignedEnd,
-                                ...adjusted.details,
-                                alignmentModel: adjusted.alignmentModel,
-                            },
+                            ...(savedEmphasis && { emphasis: savedEmphasis }),
+                            ...(emotion !== "default" && { emotion }),
                         } : undefined,
                     },
                     select: {
@@ -208,7 +227,8 @@ export const generationsRouter = createTRPCRouter({
             if (env.TTS_TIMING_ENABLED === "true") {
                 const completedAt = Date.now();
                 console.info("[tts-timing]", JSON.stringify({
-                    engine: useViterbox ? "viterbox" : "chatterbox",
+                    engine,
+                    emotion,
                     emphasis: emphasis?.mode ?? "none",
                     textChars: input.text.length,
                     audioBytes: buffer.length,

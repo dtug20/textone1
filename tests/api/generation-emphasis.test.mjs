@@ -5,14 +5,16 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import { z } from 'zod';
 import * as emphasisModule from '../../src/features/text-to-speech/data/emphasis.ts';
+import * as emotionModule from '../../src/features/text-to-speech/data/emotion.ts';
 
 const { emphasisSchema, isWholePhrase, punctuationPrompt, storedEmphasis } = emphasisModule.default ?? emphasisModule;
+const { emotionSchema, EMOTIONAL_TEXT_MAX_LENGTH, storedEmotion } = emotionModule.default ?? emotionModule;
 
 const code = ts.transpileModule(readFileSync(new URL('../../src/trpc/routers/generations.ts', import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
 
-function harness(language = 'en', { pitchEnabled = false, legacyService = false } = {}) {
+function harness(language = 'en', { pitchEnabled = false, legacyService = false, emotionEnabled = false } = {}) {
   const requests = [];
   const saved = [];
   const uploaded = [];
@@ -32,6 +34,14 @@ function harness(language = 'en', { pitchEnabled = false, legacyService = false 
     '@/lib/language-detection': { detectLanguage: () => language },
     '@/features/text-to-speech/data/constants': { TEXT_MAX_LENGTH: 5000 },
     '@/features/text-to-speech/data/emphasis': { emphasisSchema, isWholePhrase, punctuationPrompt },
+    '@/features/text-to-speech/data/emotion': { emotionSchema, EMOTIONAL_TEXT_MAX_LENGTH },
+    '@/lib/emotional-tts': {
+      emotionalTtsConfig: () => emotionEnabled ? { url: 'https://emotion.test/generate' } : null,
+      generateEmotionalAudio: async (config, text, voiceKey, emotion) => {
+        requests.push({ url: config.url, body: { text, voiceKey, emotion } });
+        return Buffer.from('RIFF-EMOTIONAL');
+      },
+    },
     '@/lib/tts-request-quota': { reserveTtsRequest: async () => true },
     '../init': { createTRPCRouter: value => value, orgProcedure: procedure },
   };
@@ -132,4 +142,30 @@ test('pitch fails before synthesis when disabled and before storage with a legac
   await assert.rejects(legacy.create(input));
   assert.equal(legacy.saved.length, 0);
   assert.equal(legacy.uploaded.length, 0);
+});
+
+test('emotion routes to IndexTTS2 with the selected voice and keeps phrase emphasis in history', async () => {
+  const h = harness('vi', { pitchEnabled: true, emotionEnabled: true });
+  const emphasis = { start: 8, end: 15, pitchSemitones: 1, mode: 'pitch' };
+  await h.create({ text: 'Hôm nay rất hay.', emotion: 'happy', emphasis });
+  assert.equal(h.requests[0].url, 'https://emotion.test/generate');
+  assert.equal(h.requests[0].body.voiceKey, 'voices/demo.wav');
+  assert.equal(h.requests[0].body.emotion, 'happy');
+  assert.equal(h.requests[1].url, 'https://prosody.test/emphasize');
+  assert.equal(h.saved[0].engine, 'indextts2');
+  assert.equal(storedEmotion(h.saved[0].prosodySpec), 'happy');
+  assert.deepEqual(storedEmphasis(h.saved[0].prosodySpec), emphasis);
+  assert.equal(storedEmotion(null), 'default');
+});
+
+test('emotion requests fail before synthesis for unconfigured or unsupported text', async () => {
+  for (const [h, text] of [
+    [harness('vi'), 'Hôm nay rất hay.'],
+    [harness('en', { emotionEnabled: true }), 'Hello.'],
+    [harness('vi', { emotionEnabled: true }), 'Chào '.repeat(61)],
+  ]) {
+    await assert.rejects(h.create({ text, emotion: 'sad' }));
+    assert.equal(h.requests.length, 0);
+    assert.equal(h.saved.length, 0);
+  }
 });

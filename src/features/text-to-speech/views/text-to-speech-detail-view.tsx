@@ -12,6 +12,7 @@ import { TTSVoicesProvider } from "../contexts/tts-voices-context";
 import { VoicePreviewPanel } from "../components/voice-preview-panel";
 import { VoicePreviewMobile } from "../components/voice-preview-mobile";
 import { storedEmphasis } from "../data/emphasis";
+import { storedEmotion } from "../data/emotion";
 
 export function TextToSpeechDetailView({
     generationId,
@@ -52,6 +53,7 @@ export function TextToSpeechDetailView({
         topK: data.topK,
         repetitionPenalty: data.repetitionPenalty,
         emphasis: storedEmphasis(data.prosodySpec),
+        emotion: storedEmotion(data.prosodySpec),
     };
 
     // Use the denormalized voiceName snapshot instead of a populated voice relation

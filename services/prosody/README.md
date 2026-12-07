@@ -37,3 +37,23 @@ Smoke dùng khóa giả cục bộ và WAV demo trong `tmp/`; không đọc R2. 
 - Chưa thử end-to-end với giọng `SYSTEM`/`CUSTOM` qua DB/R2/backend TTS thật vì cấu hình và mã backend TTS triển khai không có trong workspace. Việc ghi `prosodySpec` cần migration ở môi trường chạy.
 
 Model [openai/whisper-small](https://huggingface.co/openai/whisper-small) được ghim revision `973afd24965f72e36ca33b3055d56a652f456b4d` trong code dịch vụ. Tệp model được cache ngoài Git.
+
+## Cảm xúc toàn câu trên web
+
+Trong **Text to Speech → Settings**, mục **Cảm xúc toàn câu** có ba lựa chọn **Mặc định**, **Vui** và **Buồn**. Mặc định dùng luồng Viterbox hoặc Chatterbox hiện có. Vui và Buồn dùng IndexTTS2 tiếng Việt với trọng số lần lượt `1.0` và `0.8`. Bản đầu hỗ trợ tối đa 300 ký tự tiếng Việt. Giọng có sẵn và giọng clone đều sử dụng mẫu audio đã lưu của giọng được chọn. Preset được lưu vào bản ghi tạo âm thanh và hiện lại khi mở lịch sử.
+
+### Chạy dịch vụ IndexTTS2
+
+Chuẩn bị upstream, checkpoint tiếng Việt và môi trường CUDA theo [báo cáo thử nghiệm](../../docs/experiments/indextts2-vietnamese-local-2026-12-01.md). Cài FastAPI, Uvicorn và Pydantic vào môi trường Python của IndexTTS2. Dịch vụ cần FFmpeg để chuẩn hóa mẫu giọng và chỉ chạy một tiến trình model trên mỗi GPU.
+
+Trên máy chủ Next.js, đặt `EMOTIONAL_TTS_API_URL` tới địa chỉ dịch vụ và `EMOTIONAL_TTS_API_KEY` thành khóa bí mật dùng chung giữa hai máy chủ. Khi chạy local, địa chỉ dịch vụ là `http://127.0.0.1:18812`. Đặt cùng `EMOTIONAL_TTS_API_KEY` trong môi trường của tiến trình Python. Có thể đặt `INDEXTTS_SOURCE` nếu thư mục model khác `tmp/index-tts-source` và `EMOTIONAL_TTS_FFMPEG` nếu FFmpeg chưa có trong `PATH`.
+
+```powershell
+$python = 'tmp/index-tts-source/.venv/Scripts/python.exe'
+uv pip install --python $python fastapi==0.163.2 uvicorn==0.54.0 pydantic==2.11.10
+& $python -m uvicorn indextts_emotion_server:app --app-dir scripts --host 127.0.0.1 --port 18812
+```
+
+`GET /health` trả trạng thái sẵn sàng sau khi nạp model. `POST /generate` yêu cầu khóa. Với bản web được host riêng, máy chủ Next.js cần truy cập được dịch vụ GPU qua địa chỉ nội bộ hoặc HTTPS. Việc chỉ đặt địa chỉ `127.0.0.1` trên máy người dùng hỗ trợ thử local.
+
+Ngày 07/12/2026, mã kết nối của web gọi dịch vụ GPU thật trên máy local và nhận WAV ở cả hai preset, với hai giọng mẫu công khai. Hai WAV dài 3,37 và 3,34 giây. Phép thử thay nguồn tải R2 bằng WAV mẫu tương ứng. Phần đăng nhập và lưu kết quả từ trình duyệt cần một phiên web có tổ chức đang hoạt động.

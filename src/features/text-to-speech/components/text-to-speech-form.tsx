@@ -9,6 +9,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useAppForm } from "@/hooks/use-app-form";
 import { useTRPC } from "@/trpc/client";
 import { emphasisSchema } from "../data/emphasis";
+import { emotionSchema } from "../data/emotion";
 
 export const ttsFormSchema = z.object({
     text: z.string().min(1, "Please enter some text"),
@@ -18,6 +19,7 @@ export const ttsFormSchema = z.object({
     topK: z.number(),
     repetitionPenalty: z.number(),
     emphasis: emphasisSchema.nullable(),
+    emotion: emotionSchema,
 });
 
 export type TTSFormValues = z.infer<typeof ttsFormSchema>;
@@ -30,6 +32,7 @@ export const defaultTTSValues: TTSFormValues = {
     topK: 1000,
     repetitionPenalty: 1.2,
     emphasis: null,
+    emotion: "default",
 };
 
 export const ttsFormOptions = formOptions({
@@ -72,6 +75,7 @@ export function TextToSpeechForm({
                     topK: value.topK,
                     repetitionPenalty: value.repetitionPenalty,
                     emphasis,
+                    emotion: value.emotion,
                 });
 
                 toast.success("Audio generated successfully!");

@@ -77,32 +77,11 @@ def download(root: Path, source: Path) -> None:
     print(json.dumps(manifest, ensure_ascii=True), flush=True)
 
 
-def synthesize(root: Path, source: Path, reference: Path, experiment: str,
-               profile_path: Path | None = None, emotion_reference: Path | None = None) -> None:
-    reference = reference.resolve(strict=True)
-    calibration_study = None
-    if experiment == "emotion-holdout":
-        profile = json.loads(profile_path.read_text(encoding="utf-8"))
-        cases = holdout_cases(profile, reference)
-        if not cases:
-            print("No calibrated medium weight differs from the fixed preset for this voice.", flush=True)
-            return
-        calibration_study = profile["study"]
-
-    import numpy as np
-    import soundfile as sf
+def load_indextts_model(source: Path, *, allow_clean_probe_text: bool = False):
     import torch
 
     if not torch.cuda.is_available():
         raise RuntimeError("CUDA unavailable; this probe requires the local NVIDIA GPU")
-    reference_info = sf.info(reference)
-    if reference_info.duration > 15 or reference_info.duration < 2:
-        raise ValueError("Reference must be between 2 and 15 seconds")
-    if emotion_reference is not None:
-        emotion_reference = emotion_reference.resolve(strict=True)
-        emotion_reference_info = sf.info(emotion_reference)
-        if emotion_reference == reference or not 2 <= emotion_reference_info.duration <= 15:
-            raise ValueError("The emotion reference must be a separate WAV between 2 and 15 seconds")
     checkpoints = source / "checkpoints_vi"
     aux = source / "aux"
     aux_paths = {
@@ -120,7 +99,7 @@ def synthesize(root: Path, source: Path, reference: Path, experiment: str,
     sys.path.insert(0, str(source.resolve(strict=True)))
     from indextts.infer_v2 import IndexTTS2
     normalizer_mode = "upstream-wetext"
-    if experiment != "global-emotion":
+    if allow_clean_probe_text:
         try:
             import wetext  # noqa: F401 - check whether the upstream normalizer can load
         except ImportError as exc:
@@ -137,9 +116,6 @@ def synthesize(root: Path, source: Path, reference: Path, experiment: str,
             normalizer_mode = "identity-for-clean-vietnamese"
             print("Windows blocked kaldifst; using plain-text normalization for this probe", flush=True)
 
-    torch.cuda.reset_peak_memory_stats()
-    free_before, total = torch.cuda.mem_get_info()
-    started = time.perf_counter()
     model = IndexTTS2(
         cfg_path=str(checkpoints / "config.yaml"),
         model_dir=str(checkpoints),
@@ -167,6 +143,40 @@ def synthesize(root: Path, source: Path, reference: Path, experiment: str,
 
     model.get_emb = MethodType(cpu_reference_embedding, model)
     torch.cuda.empty_cache()
+    return model, normalizer_mode
+
+
+def synthesize(root: Path, source: Path, reference: Path, experiment: str,
+               profile_path: Path | None = None, emotion_reference: Path | None = None) -> None:
+    reference = reference.resolve(strict=True)
+    calibration_study = None
+    if experiment == "emotion-holdout":
+        profile = json.loads(profile_path.read_text(encoding="utf-8"))
+        cases = holdout_cases(profile, reference)
+        if not cases:
+            print("No calibrated medium weight differs from the fixed preset for this voice.", flush=True)
+            return
+        calibration_study = profile["study"]
+
+    import numpy as np
+    import soundfile as sf
+    import torch
+
+    if not torch.cuda.is_available():
+        raise RuntimeError("CUDA unavailable; this probe requires the local NVIDIA GPU")
+    reference_info = sf.info(reference)
+    if not 2 <= reference_info.duration <= 15:
+        raise ValueError("Reference must be between 2 and 15 seconds")
+    if emotion_reference is not None:
+        emotion_reference = emotion_reference.resolve(strict=True)
+        emotion_reference_info = sf.info(emotion_reference)
+        if emotion_reference == reference or not 2 <= emotion_reference_info.duration <= 15:
+            raise ValueError("The emotion reference must be a separate WAV between 2 and 15 seconds")
+
+    torch.cuda.reset_peak_memory_stats()
+    free_before, total = torch.cuda.mem_get_info()
+    started = time.perf_counter()
+    model, normalizer_mode = load_indextts_model(source, allow_clean_probe_text=experiment != "global-emotion")
     load_seconds = round(time.perf_counter() - started, 2)
     print(json.dumps({"stage": "loaded", "seconds": load_seconds,
                       "vram_free_mib": round(torch.cuda.mem_get_info()[0] / 1048576),

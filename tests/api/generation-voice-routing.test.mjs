@@ -26,6 +26,8 @@ function harness(language) {
     '@/lib/language-detection': { detectLanguage: () => language.startsWith('vi') ? 'vi' : 'en', isMixedLanguage: () => false },
     '@/features/text-to-speech/data/constants': { TEXT_MAX_LENGTH: 5000 },
     '@/features/text-to-speech/data/emphasis': { emphasisSchema: z.object({ start: z.number(), end: z.number(), gainDb: z.number() }) },
+    '@/features/text-to-speech/data/emotion': { emotionSchema: z.enum(['default', 'happy', 'sad']) },
+    '@/lib/emotional-tts': {},
     '@/lib/tts-request-quota': { reserveTtsRequest: async () => true },
     '../init': { createTRPCRouter: value => value, orgProcedure: procedure },
   };
