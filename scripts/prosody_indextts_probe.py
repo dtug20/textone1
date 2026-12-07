@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import gc
+from hashlib import sha256
 import json
 import os
 import random
@@ -16,6 +17,8 @@ import sys
 import time
 from types import MethodType
 from pathlib import Path
+
+from prosody_emotion_calibrate import FIXED_WEIGHTS, HOLDOUT_TEXTS, calibration_cases, emotion_vector, holdout_cases
 
 
 MODEL_REPO = "dinhthuan/index-tts-2-vietnamese"
@@ -30,6 +33,16 @@ AUX_FILES = {
     "funasr/campplus": ["campplus_cn_common.bin"],
     "nvidia/bigvgan_v2_22khz_80band_256x": ["config.json", "bigvgan_generator.pt"],
 }
+INFERENCE_EXPERIMENTS = {
+    "infer": "global-emotion",
+    "infer-followup": "focused-emotion-followup",
+    "infer-validation": "whole-sentence-second-voice",
+    "infer-emotions": "whole-sentence-listening",
+    "infer-calibration": "emotion-calibration",
+    "infer-holdout": "emotion-holdout",
+    "infer-emotion-reference": "emotion-reference",
+}
+EMOTION_REFERENCE_ALPHA = 0.75
 
 
 def download(root: Path, source: Path) -> None:
@@ -64,18 +77,32 @@ def download(root: Path, source: Path) -> None:
     print(json.dumps(manifest, ensure_ascii=True), flush=True)
 
 
-def synthesize(root: Path, source: Path, reference: Path, *, followup: bool = False,
-               validation: bool = False) -> None:
+def synthesize(root: Path, source: Path, reference: Path, experiment: str,
+               profile_path: Path | None = None, emotion_reference: Path | None = None) -> None:
+    reference = reference.resolve(strict=True)
+    calibration_study = None
+    if experiment == "emotion-holdout":
+        profile = json.loads(profile_path.read_text(encoding="utf-8"))
+        cases = holdout_cases(profile, reference)
+        if not cases:
+            print("No calibrated medium weight differs from the fixed preset for this voice.", flush=True)
+            return
+        calibration_study = profile["study"]
+
     import numpy as np
     import soundfile as sf
     import torch
 
     if not torch.cuda.is_available():
         raise RuntimeError("CUDA unavailable; this probe requires the local NVIDIA GPU")
-    reference = reference.resolve(strict=True)
     reference_info = sf.info(reference)
     if reference_info.duration > 15 or reference_info.duration < 2:
         raise ValueError("Reference must be between 2 and 15 seconds")
+    if emotion_reference is not None:
+        emotion_reference = emotion_reference.resolve(strict=True)
+        emotion_reference_info = sf.info(emotion_reference)
+        if emotion_reference == reference or not 2 <= emotion_reference_info.duration <= 15:
+            raise ValueError("The emotion reference must be a separate WAV between 2 and 15 seconds")
     checkpoints = source / "checkpoints_vi"
     aux = source / "aux"
     aux_paths = {
@@ -93,7 +120,7 @@ def synthesize(root: Path, source: Path, reference: Path, *, followup: bool = Fa
     sys.path.insert(0, str(source.resolve(strict=True)))
     from indextts.infer_v2 import IndexTTS2
     normalizer_mode = "upstream-wetext"
-    if followup or validation:
+    if experiment != "global-emotion":
         try:
             import wetext  # noqa: F401 - check whether the upstream normalizer can load
         except ImportError as exc:
@@ -145,14 +172,40 @@ def synthesize(root: Path, source: Path, reference: Path, *, followup: bool = Fa
                       "vram_free_mib": round(torch.cuda.mem_get_info()[0] / 1048576),
                       "vram_total_mib": round(total / 1048576)}), flush=True)
 
-    if validation:
+    if experiment == "emotion-calibration":
+        cases = calibration_cases()
+    elif experiment == "emotion-reference":
+        cases = [
+            (f"{sentence_id}_{method}", sentence, vector)
+            for method, vector in (
+                ("fixed", emotion_vector("happy", FIXED_WEIGHTS["happy"])),
+                ("reference", None),
+            )
+            for sentence_id, sentence in HOLDOUT_TEXTS.items()
+        ]
+    elif experiment == "whole-sentence-listening":
+        sentences = {
+            "meeting": "Hôm nay chúng ta sẽ gặp lại nhau.",
+            "recording": "Bản ghi này sẽ được gửi vào sáng mai.",
+        }
+        emotions = {
+            "default": None,
+            "happy": [1.0, 0, 0, 0, 0, 0, 0, 0],
+            "sad": [0, 0, 0.8, 0, 0, 0, 0, 0],
+        }
+        cases = [
+            (f"{sentence_id}_{emotion_id}", sentence, vector)
+            for sentence_id, sentence in sentences.items()
+            for emotion_id, vector in emotions.items()
+        ]
+    elif experiment == "whole-sentence-second-voice":
         cases = [
             ("middle_plain", "Cuốn sách này kể về một hành trình rất thú vị của hai người bạn.", None),
             ("middle_happy", "Cuốn sách này kể về một hành trình rất thú vị của hai người bạn.", [1.0, 0, 0, 0, 0, 0, 0, 0]),
             ("idea_plain", "Bạn vừa đưa ra một ý tưởng rất hay.", None),
             ("idea_happy", "Bạn vừa đưa ra một ý tưởng rất hay.", [1.0, 0, 0, 0, 0, 0, 0, 0]),
         ]
-    elif followup:
+    elif experiment == "focused-emotion-followup":
         sentence = "Hôm nay chúng ta sẽ bắt đầu một hành trình rất thú vị."
         surprised = [0, 0, 0, 0, 0, 0, 1.0, 0]
         cases = [
@@ -163,7 +216,7 @@ def synthesize(root: Path, source: Path, reference: Path, *, followup: bool = Fa
             ("journey_happy_strong", sentence, [1.0, 0, 0, 0, 0, 0, 0, 0]),
             ("journey_surprised", sentence, surprised),
         ]
-    else:
+    elif experiment == "global-emotion":
         cases = [
             ("journey_plain", "Hôm nay chúng ta sẽ bắt đầu một hành trình rất thú vị.", None),
             ("journey_happy", "Hôm nay chúng ta sẽ bắt đầu một hành trình rất thú vị.", [0.65, 0, 0, 0, 0, 0, 0, 0]),
@@ -180,14 +233,21 @@ def synthesize(root: Path, source: Path, reference: Path, *, followup: bool = Fa
         "reference": str(reference), "reference_seconds": round(reference_info.duration, 2),
         "gpu": torch.cuda.get_device_name(0), "vram_free_before_mib": round(free_before / 1048576),
         "load_seconds": load_seconds,
-        "experiment": "whole-sentence-second-voice" if validation else (
-            "focused-emotion-followup" if followup else "global-emotion"
-        ),
+        "experiment": experiment,
         "normalizer": normalizer_mode,
         "cases": [],
     }
-    for index, (name, sentence, emotion) in enumerate(cases):
+    if calibration_study is not None:
+        report["calibration_study"] = calibration_study
+    if emotion_reference is not None:
+        report["emotion_reference"] = {
+            "sha256": sha256(emotion_reference.read_bytes()).hexdigest(),
+            "seconds": round(emotion_reference_info.duration, 3),
+            "alpha": EMOTION_REFERENCE_ALPHA,
+        }
+    for name, sentence, emotion in cases:
         output = output_dir / f"{name}.wav"
+        use_emotion_reference = emotion_reference is not None and emotion is None
         random.seed(42)
         np.random.seed(42)
         torch.manual_seed(42)
@@ -195,7 +255,9 @@ def synthesize(root: Path, source: Path, reference: Path, *, followup: bool = Fa
         started = time.perf_counter()
         model.infer(
             spk_audio_prompt=str(reference), text=sentence, output_path=str(output),
-            emo_vector=emotion, emo_alpha=1.0, use_random=False, verbose=False,
+            emo_audio_prompt=str(emotion_reference) if use_emotion_reference else None,
+            emo_vector=emotion, emo_alpha=EMOTION_REFERENCE_ALPHA if use_emotion_reference else 1.0,
+            use_random=False, verbose=False,
             max_mel_tokens=400,
         )
         torch.cuda.synchronize()
@@ -207,9 +269,9 @@ def synthesize(root: Path, source: Path, reference: Path, *, followup: bool = Fa
                  "generation_seconds": round(time.perf_counter() - started, 2),
                  "peak_vram_mib": round(torch.cuda.max_memory_allocated() / 1048576)}
         report["cases"].append(entry)
-        if index == 0:
-            # All cases reuse the same reference embedding cached by IndexTTS2.
-            # Release the CPU encoder after the first case to avoid paging RAM.
+        if model.semantic_model is not None and (emotion_reference is None or use_emotion_reference):
+            # Release the CPU encoder after IndexTTS2 caches the final reference pair.
+            # In the two-reference experiment all fixed-vector cases run first.
             model.semantic_model = None
             gc.collect()
         (root / "report.json").write_text(
@@ -217,7 +279,7 @@ def synthesize(root: Path, source: Path, reference: Path, *, followup: bool = Fa
         )
         print(json.dumps(entry, ensure_ascii=True), flush=True)
 
-    if followup:
+    if experiment == "focused-emotion-followup":
         for name, focus_name in (("split_plain", "focus_plain"),
                                  ("split_surprised", "focus_surprised")):
             before, sr = sf.read(output_dir / "prefix_plain.wav", dtype="float32")
@@ -308,18 +370,23 @@ def analyze(root: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["download", "infer", "infer-followup", "infer-validation", "analyze"])
+    parser.add_argument("command", choices=["download", *INFERENCE_EXPERIMENTS, "analyze"])
     parser.add_argument("--root", type=Path, default=Path("tmp/prosody-indextts-probe"))
     parser.add_argument("--source", type=Path, default=Path("tmp/index-tts-source"))
     parser.add_argument("--reference", type=Path,
                         default=Path("tmp/viterbox-local/wavs/00c3bca9-4885-4b2e-8139-10e09df6143c.wav"))
+    parser.add_argument("--profile", type=Path, help="Calibration profile for infer-holdout")
+    parser.add_argument("--emotion-reference", type=Path, help="Emotion WAV for infer-emotion-reference")
     args = parser.parse_args()
+    if (args.command == "infer-holdout") != (args.profile is not None):
+        parser.error("Use --profile with infer-holdout.")
+    if (args.command == "infer-emotion-reference") != (args.emotion_reference is not None):
+        parser.error("Use --emotion-reference with infer-emotion-reference.")
     if args.command == "download":
         download(args.root, args.source)
-    elif args.command in ("infer", "infer-followup", "infer-validation"):
-        synthesize(args.root, args.source, args.reference,
-                   followup=args.command == "infer-followup",
-                   validation=args.command == "infer-validation")
+    elif args.command in INFERENCE_EXPERIMENTS:
+        synthesize(args.root, args.source, args.reference, INFERENCE_EXPERIMENTS[args.command],
+                   args.profile, args.emotion_reference)
     else:
         analyze(args.root)
 
