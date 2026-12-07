@@ -18,6 +18,14 @@ Signed-in visitors can file one report per pack without joining an organization.
 
 On staging, apply the migrations, configure at least one moderator, and use an authorized sample WAV and a separate demo WAV. Check that submitting twice returns the same pack, an anonymous visitor can play both WAVs and download the manifest, a second signed-in account can report, and hiding makes the detail, manifest, and both WAV URLs unavailable.
 
+For the API portion, run `node scripts/ops/smoke-voice-packs.mjs` with these environment variables set in your shell:
+
+- `VOICE_PACK_STAGING_ORIGIN`: the isolated staging origin using its own database and bucket.
+- `VOICE_PACK_STAGING_VOICE_ID`: a fresh Vietnamese WAV test voice owned by the publisher. Use a disposable fixture, not an already published pack.
+- `VOICE_PACK_SMOKE_OWNER_TOKEN`, `VOICE_PACK_SMOKE_REPORTER_TOKEN`, and `VOICE_PACK_SMOKE_MODERATOR_TOKEN`: short-lived Clerk session tokens for three test accounts. The publisher must have the owning organization active; the moderator must be allowlisted. Keep tokens out of logs and Git.
+
+The script attaches a synthetic WAV tone, verifies anonymous download and byte-range playback, and checks that moderation blocks access and republishing. It leaves the test pack hidden for inspection and does not change the original test voice. It does not evaluate how the voice sounds; check the public page and media controls separately with a permitted spoken sample.
+
 ## Install and synthesize
 
 ### Keep a recording private on your own computer
