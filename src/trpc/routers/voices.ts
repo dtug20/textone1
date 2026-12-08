@@ -70,13 +70,17 @@ export const voicesRouter = createTRPCRouter({
                 }),
             ]);
 
-            const mapVoice = (v: typeof custom[number]) => ({
-                ...v,
-                previewUrl: v.r2ObjectKey
-                    ? `${env.NEXT_PUBLIC_R2_PUBLIC_URL}/${v.r2ObjectKey}`
-                    : null,
-                r2ObjectKey: undefined,
-            });
+            const mapVoice = (voice: typeof custom[number]) => {
+                const previewUrl = env.NEXT_PUBLIC_R2_PUBLIC_URL
+                    ? `${env.NEXT_PUBLIC_R2_PUBLIC_URL}/${voice.r2ObjectKey}`
+                    : `/api/voices/${encodeURIComponent(voice.id)}`;
+
+                return {
+                    ...voice,
+                    previewUrl: voice.r2ObjectKey ? previewUrl : null,
+                    r2ObjectKey: undefined,
+                };
+            };
 
             return {
                 custom: custom.map(mapVoice),

@@ -7,12 +7,16 @@ if (process.argv.includes('--vercel') && process.env.VERCEL_ENV !== 'production'
 }
 nextEnv.loadEnvConfig(process.cwd(), false);
 const errors = [];
-const required = ['DATABASE_URL', 'APP_URL', 'NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY', 'CLERK_SECRET_KEY', 'R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET_NAME', 'CHATTERBOX_API_URL', 'CHATTERBOX_API_KEY', 'VITERBOX_API_URL', 'REALTIME_API_URL', 'REALTIME_SESSION_SECRET'];
+const customStorage = Boolean(process.env.S3_ENDPOINT);
+const required = ['DATABASE_URL', 'APP_URL', 'NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY', 'CLERK_SECRET_KEY', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET_NAME', 'CHATTERBOX_API_URL', 'CHATTERBOX_API_KEY', 'VITERBOX_API_URL', 'REALTIME_API_URL', 'REALTIME_SESSION_SECRET'];
+required.push(customStorage ? 'S3_REGION' : 'R2_ACCOUNT_ID');
 for (const key of required) {
   const value = process.env[key]?.trim();
   if (!value || value === '[SENSITIVE]' || /[<>]/.test(value)) errors.push(`${key}: missing or contains a placeholder`);
 }
-for (const key of ['APP_URL', 'CHATTERBOX_API_URL', 'VITERBOX_API_URL', 'REALTIME_API_URL']) {
+const publicUrls = ['APP_URL', 'CHATTERBOX_API_URL', 'VITERBOX_API_URL', 'REALTIME_API_URL'];
+if (customStorage) publicUrls.push('S3_ENDPOINT');
+for (const key of publicUrls) {
   try {
     const url = new URL(process.env[key]);
     if (url.protocol !== 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) throw new Error();
