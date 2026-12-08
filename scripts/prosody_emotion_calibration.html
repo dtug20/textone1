@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hiệu chỉnh cảm xúc giọng đọc</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: #f0f4f4; color: #172f35; font: 16px/1.5 system-ui, sans-serif }
+  main { width: min(880px, 100% - 32px); margin: 2.5rem auto }
+  h1 { margin-bottom: .6rem; line-height: 1.15 }
+  h2 { margin: 0; font-size: 1.2rem }
+  h3 { margin: 0 0 .55rem; font-size: 1rem }
+  blockquote { margin: 1rem 0; padding: .4rem .75rem; border-left: 3px solid #407d74 }
+  section { margin: 1.6rem 0 }
+  .reference { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; margin: .7rem 0 }
+  .clip { margin: .75rem 0; padding: 1rem; background: white; border: 1px solid #d5e1df; border-radius: 12px }
+  audio { width: min(330px, 100%); vertical-align: middle }
+  .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(136px, 1fr)); gap: .6rem; margin-top: .75rem }
+  label { font-size: .87rem }
+  select { width: 100%; margin-top: .25rem; border: 1px solid #b8c9ca; border-radius: 6px; background: white; padding: .45rem; color: inherit; font: inherit }
+  .download { background: #f0f4f4; display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; padding: .8rem 0; position: sticky; bottom: 0 }
+  button { background: #235d55; color: white; border: 0; border-radius: 8px; padding: .55rem 1rem; font: inherit; cursor: pointer }
+</style>
+<main>
+  <h1>Hiệu chỉnh cảm xúc giọng đọc</h1>
+  <p>Nghe giọng mẫu trước, rồi đánh giá từng bản theo tai bạn. Chọn “Có chỗ khó nghe” nếu bản đọc sai hoặc thiếu từ. Các bản được xáo thứ tự và cân bằng âm lượng.</p>
+  <blockquote>{{TEXT}}</blockquote>
+  <form id="survey">
+    <div id="groups"></div>
+    <div class="download">
+      <button type="submit">Tải phiếu nghe</button>
+      <output id="progress" aria-live="polite"></output>
+    </div>
+  </form>
+</main>
+<template id="clip-template">
+  <article class="clip">
+    <h3></h3>
+    <audio controls preload="none"></audio>
+    <div class="fields">
+      <label>Cảm xúc nghe thấy
+        <select data-field="emotion" required>
+          <option value="">Chọn cảm xúc</option>
+          <option value="happy">Vui</option><option value="sad">Buồn</option>
+          <option value="default">Bình thường</option><option value="unclear">Không rõ</option>
+        </select>
+      </label>
+      <label>Cường độ cảm xúc
+        <select data-field="intensity" required>
+          <option value="">Chọn mức</option>
+          <option value="1">1 · Rất nhẹ</option><option value="2">2 · Nhẹ</option>
+          <option value="3">3 · Vừa</option><option value="4">4 · Mạnh</option>
+          <option value="5">5 · Rất mạnh</option>
+        </select>
+      </label>
+      <label>Giống giọng mẫu
+        <select data-field="similarity" required>
+          <option value="">Chọn mức</option>
+          <option value="1">1 · Rất khác</option><option value="2">2 · Hơi giống</option>
+          <option value="3">3 · Khá giống</option><option value="4">4 · Giống</option>
+          <option value="5">5 · Rất giống</option>
+        </select>
+      </label>
+      <label>Độ rõ lời
+        <select data-field="clear" required>
+          <option value="">Chọn độ rõ</option>
+          <option value="yes">Rõ lời</option><option value="no">Có chỗ khó nghe</option>
+        </select>
+      </label>
+    </div>
+  </article>
+</template>
+<script>
+  const study = '{{STUDY}}';
+  const clipIds = {{CLIPS}};
+  const key = `textone-emotion-calibration:${study}`;
+  const form = document.querySelector('#survey');
+  const progress = document.querySelector('#progress');
+  const template = document.querySelector('#clip-template');
+  const groups = document.querySelector('#groups');
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(key)) || {}; } catch { /* storage is optional */ }
+  const listener = saved.listener || crypto.randomUUID();
+  const inputs = new Map();
+
+  for (const voice of ['A', 'B']) {
+    const section = document.createElement('section');
+    section.innerHTML = `<h2>Giọng ${voice}</h2><div class="reference"><span>Giọng mẫu</span>
+      <audio controls preload="none" aria-label="Giọng mẫu ${voice}" src="audio/reference-${voice}.wav"></audio></div>`;
+    for (const id of clipIds.filter(id => id.startsWith(voice))) {
+      const clip = template.content.cloneNode(true);
+      clip.querySelector('h3').textContent = `Bản ${id[0]}${Number(id.slice(1))}`;
+      const audio = clip.querySelector('audio');
+      audio.src = `audio/${id}.wav`;
+      audio.setAttribute('aria-label', clip.querySelector('h3').textContent);
+      const selects = Array.from(clip.querySelectorAll('select'));
+      for (const input of selects) input.value = saved.ratings?.[id]?.[input.dataset.field] || '';
+      inputs.set(id, selects);
+      section.append(clip);
+    }
+    groups.append(section);
+  }
+
+  function collect() {
+    const ratings = {};
+    let completed = 0;
+    for (const [id, selects] of inputs) {
+      ratings[id] = Object.fromEntries(selects.map(input => [input.dataset.field, input.value]));
+      if (selects.every(input => input.value)) completed++;
+    }
+    progress.textContent = `${completed}/${clipIds.length} bản đã đánh giá`;
+    return ratings;
+  }
+
+  form.addEventListener('change', () => {
+    const ratings = collect();
+    try { localStorage.setItem(key, JSON.stringify({listener, ratings})); } catch { /* storage is optional */ }
+  });
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    const ratings = collect();
+    for (const row of Object.values(ratings)) {
+      row.intensity = Number(row.intensity);
+      row.similarity = Number(row.similarity);
+      row.clear = row.clear === 'yes';
+    }
+    const url = URL.createObjectURL(new Blob([JSON.stringify({study, listener, ratings}, null, 2)],
+      {type: 'application/json'}));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `phieu-nghe-cam-xuc-${study}.json`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+  document.addEventListener('play', event => {
+    if (!(event.target instanceof HTMLAudioElement)) return;
+    for (const audio of document.querySelectorAll('audio')) if (audio !== event.target) audio.pause();
+  }, true);
+  collect();
+</script>
+</html>

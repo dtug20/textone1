@@ -3,7 +3,10 @@ import { NextResponse } from "next/server";
 
 const isPublicRoute = createRouteMatcher([
     "/sign-in(.*)",
-    "/sign-up(.*)"
+    "/sign-up(.*)",
+    "/voice-packs(.*)",
+    "/voice_packs.py",
+    "/api/voice-packs(.*)"
 ]);
 
 const isOrgSelectionRoute = createRouteMatcher([
@@ -12,7 +15,7 @@ const isOrgSelectionRoute = createRouteMatcher([
 
 export default clerkMiddleware(async (auth, req) => {
     // Extension chunks authenticate with a short-lived, signed session capability.
-    if (/^\/api\/realtime\/(?:chunk|ready|pipeline|lan-tts|videos(?:\/[^/]+\/segments)?)$/.test(req.nextUrl.pathname)) return NextResponse.next();
+    if (/^\/api\/realtime\/(?:chunk|ready|pipeline|videos(?:\/[^/]+\/segments)?)$/.test(req.nextUrl.pathname)) return NextResponse.next();
     const { userId, orgId } = await auth();
 
     // Allow public routes

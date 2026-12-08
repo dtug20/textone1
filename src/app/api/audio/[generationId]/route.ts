@@ -40,7 +40,7 @@ export async function GET(
         status: 200,
         headers: {
             "Content-Type": "audio/wav",
-            "Cache-Control": "private, max-age=3600",
+            "Cache-Control": "private, no-store",
         },
     });
 };

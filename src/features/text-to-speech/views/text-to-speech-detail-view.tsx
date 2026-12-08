@@ -11,11 +11,15 @@ import {
 import { TTSVoicesProvider } from "../contexts/tts-voices-context";
 import { VoicePreviewPanel } from "../components/voice-preview-panel";
 import { VoicePreviewMobile } from "../components/voice-preview-mobile";
+import { storedEmphasis } from "../data/emphasis";
+import { storedEmotion } from "../data/emotion";
 
 export function TextToSpeechDetailView({
     generationId,
+    pitchEnabled,
 }: {
     generationId: string;
+    pitchEnabled: boolean;
 }) {
     const trpc = useTRPC();
     const [
@@ -48,6 +52,8 @@ export function TextToSpeechDetailView({
         topP: data.topP,
         topK: data.topK,
         repetitionPenalty: data.repetitionPenalty,
+        emphasis: storedEmphasis(data.prosodySpec),
+        emotion: storedEmotion(data.prosodySpec),
     };
 
     // Use the denormalized voiceName snapshot instead of a populated voice relation
@@ -63,7 +69,7 @@ export function TextToSpeechDetailView({
             <TextToSpeechForm key={generationId} defaultValues={defaultValues}>
                 <div className="flex min-h-0 flex-1 overflow-hidden">
                     <div className="flex min-h-0 flex-1 flex-col">
-                        <TextInputPanel />
+                        <TextInputPanel pitchEnabled={pitchEnabled} />
                         <VoicePreviewMobile
                             audioUrl={data.audioUrl}
                             voice={generationVoice}

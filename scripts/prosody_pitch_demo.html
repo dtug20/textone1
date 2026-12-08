@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thử nhấn cụm và ngắt nghỉ · TextOne</title>
+<style>
+:root{font:16px/1.5 system-ui,sans-serif;color:#17312f;background:#edf3f1}
+*{box-sizing:border-box}
+body{margin:0;padding:28px 16px}
+main{max-width:720px;margin:auto}
+h1{font-size:1.7rem;margin:0 0 4px}
+p{margin:8px 0 16px}
+form,section{background:#fff;border:1px solid #cddbd6;border-radius:14px;padding:20px;margin:16px 0}
+label,legend{font-weight:600}
+select,textarea,button{font:inherit}
+select,textarea{display:block;width:100%;border:1px solid #aebfb8;border-radius:8px;color:inherit;background:white;padding:9px 12px;margin:6px 0 14px}
+textarea{font-size:1.12rem;line-height:1.6;resize:vertical;min-height:6rem}
+fieldset{border:0;padding:0;margin:0 0 14px}
+fieldset label{display:inline-block;margin:6px 14px 6px 0;font-weight:500}
+button{border:0;border-radius:8px;background:#166758;color:#fff;padding:10px 15px;cursor:pointer}
+button:disabled{opacity:.55;cursor:default}
+audio{display:block;width:100%;margin:8px 0 14px}
+small,#status{color:#48615b}
+#selected{font-weight:600}
+</style>
+</head>
+<body>
+<main>
+<h1>Nhấn cụm và ngắt nghỉ</h1>
+<p>Nghe thử trên hai mẫu VieNeu local. Bản thử dùng WAV đã tạo sẵn.</p>
+<form id="controls">
+  <label for="voice">Giọng</label>
+  <select id="voice"><option value="stock">Giọng có sẵn · Adam</option><option value="clone">Giọng clone · Mẫu thử</option></select>
+  <label for="sentence">Câu thử</label>
+  <select id="sentence"><option value="journey">Hôm nay chúng ta…</option><option value="idea">Bạn vừa đưa ra…</option></select>
+  <fieldset>
+    <legend>Thao tác</legend>
+    <label><input type="radio" name="operation" value="pitch" checked> Nhấn cụm</label>
+    <label><input type="radio" name="operation" value="pause"> Thêm khoảng nghỉ</label>
+  </fieldset>
+  <label for="text" id="text-label">Bôi đen cụm cần nhấn</label>
+  <textarea id="text" readonly></textarea>
+  <p><span id="selection-label">Cụm đã chọn</span> <span id="selected">—</span></p>
+  <fieldset id="pitch-options">
+    <legend>Mức nhấn</legend>
+    <label><input type="radio" name="level" value="1" checked> Nhấn nhẹ <small>+1 bán âm</small></label>
+    <label><input type="radio" name="level" value="2"> Nhấn mạnh <small>+2 bán âm</small></label>
+  </fieldset>
+  <fieldset id="pause-options" hidden>
+    <legend>Thêm thời gian nghỉ</legend>
+    <label><input type="radio" name="milliseconds" value="250" checked> 250 ms</label>
+    <label><input type="radio" name="milliseconds" value="500"> 500 ms</label>
+  </fieldset>
+  <button id="create" disabled>Tạo bản nhấn</button>
+  <p id="status" role="status"></p>
+</form>
+<section aria-label="So sánh âm thanh">
+  <strong>Bản gốc</strong>
+  <audio id="original" controls preload="none" aria-label="Bản gốc"></audio>
+  <div id="result" hidden>
+    <strong id="result-label">Bản đã nhấn</strong>
+    <audio id="edited" controls preload="metadata" aria-label="Bản đã nhấn"></audio>
+    <a id="download" download="textone-da-chinh.wav">Tải WAV</a>
+  </div>
+</section>
+</main>
+<script>
+const get = id => document.getElementById(id);
+const form = get("controls");
+const text = get("text");
+const button = get("create");
+const status = get("status");
+let sentences, selection, pausePosition, pending, editedUrl;
+const operation = () => form.querySelector('input[name="operation"]:checked').value;
+
+function clearResult() {
+  pending?.abort();
+  pending = undefined;
+  get("edited").pause();
+  get("edited").removeAttribute("src");
+  get("edited").load();
+  get("download").removeAttribute("href");
+  if (editedUrl) URL.revokeObjectURL(editedUrl);
+  editedUrl = undefined;
+  get("result").hidden = true;
+  status.textContent = "";
+  button.disabled = operation() === "pitch" ? !selection : pausePosition === undefined;
+}
+
+function setSelection(start, end) {
+  if (!text.value.slice(start, end).trim()) return;
+  if (selection?.start === start && selection.end === end) return;
+  selection = {start, end};
+  get("selected").textContent = text.value.slice(start, end).trim();
+  clearResult();
+}
+
+function updatePausePosition() {
+  const position = text.selectionEnd;
+  const before = text.value.slice(0, position);
+  const after = text.value.slice(position);
+  const wordsBefore = before.match(/[\p{L}\p{N}]+/gu);
+  const wordsAfter = after.match(/[\p{L}\p{N}]+/gu);
+  const insideWord = /[\p{L}\p{N}]$/u.test(before) && /^[\p{L}\p{N}]/u.test(after);
+  pausePosition = wordsBefore && wordsAfter && !insideWord ? position : undefined;
+  get("selected").textContent = pausePosition === undefined ? "—" : `sau “${wordsBefore.at(-1)}”`;
+  clearResult();
+  if (pausePosition === undefined) status.textContent = "Đặt con trỏ giữa hai từ.";
+}
+
+function changeOperation() {
+  const isPause = operation() === "pause";
+  get("pitch-options").hidden = isPause;
+  get("pause-options").hidden = !isPause;
+  get("text-label").textContent = isPause ? "Đặt con trỏ giữa hai từ" : "Bôi đen cụm cần nhấn";
+  get("selection-label").textContent = isPause ? "Vị trí nghỉ" : "Cụm đã chọn";
+  button.textContent = isPause ? "Tạo bản có khoảng nghỉ" : "Tạo bản nhấn";
+  if (isPause) {
+    const position = sentences?.[get("sentence").value].pauseAt;
+    if (position !== undefined) text.setSelectionRange(position, position);
+    updatePausePosition();
+  } else {
+    get("selected").textContent = selection ? text.value.slice(selection.start, selection.end).trim() : "—";
+    if (selection) text.setSelectionRange(selection.start, selection.end);
+    clearResult();
+  }
+}
+
+function showOriginal() {
+  get("original").src = `/original/${get("sentence").value}/${get("voice").value}`;
+  clearResult();
+}
+
+function chooseSentence() {
+  const {text: sentence, phrase} = sentences[get("sentence").value];
+  text.value = sentence;
+  selection = undefined;
+  const start = sentence.indexOf(phrase);
+  selection = {start, end: start + phrase.length};
+  changeOperation();
+  showOriginal();
+}
+
+get("voice").addEventListener("change", showOriginal);
+get("sentence").addEventListener("change", chooseSentence);
+form.querySelectorAll('input[name="level"], input[name="milliseconds"]').forEach(input => input.addEventListener("change", clearResult));
+form.querySelectorAll('input[name="operation"]').forEach(input => input.addEventListener("change", changeOperation));
+text.addEventListener("select", () => {
+  if (operation() === "pitch") setSelection(text.selectionStart, text.selectionEnd);
+});
+for (const event of ["click", "keyup"]) text.addEventListener(event, () => {
+  if (operation() === "pause") updatePausePosition();
+});
+form.addEventListener("submit", async event => {
+  event.preventDefault();
+  const isPause = operation() === "pause";
+  if (pending || (isPause ? pausePosition === undefined : !selection)) return;
+  clearResult();
+  const request = new AbortController();
+  pending = request;
+  button.disabled = true;
+  status.textContent = isPause ? "Đang thêm khoảng nghỉ…" : "Đang chỉnh cụm đã chọn…";
+  const formData = new FormData(form);
+  const level = Number(formData.get("level"));
+  const milliseconds = Number(formData.get("milliseconds"));
+  const change = isPause ? {position: pausePosition, milliseconds} : {...selection, level};
+  try {
+    const response = await fetch(isPause ? "/pause" : "/pitch", {
+      method: "POST", signal: request.signal, headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({sentence: get("sentence").value, voice: get("voice").value, ...change})
+    });
+    if (!response.ok) {
+      const {detail} = await response.json();
+      throw new Error(typeof detail === "string" ? detail : "Không tạo được bản nhấn.");
+    }
+    const blob = await response.blob();
+    if (pending !== request) return;
+    editedUrl = URL.createObjectURL(blob);
+    get("edited").src = editedUrl;
+    get("download").href = editedUrl;
+    get("result-label").textContent = isPause ? `Bản thêm ${milliseconds} ms` : level === 1 ? "Bản nhấn nhẹ" : "Bản nhấn mạnh";
+    get("result").hidden = false;
+    status.textContent = "Đã tạo xong. Bạn có thể nghe đối chiếu bên dưới.";
+  } catch (error) {
+    if (pending === request) status.textContent = error.message;
+  } finally {
+    if (pending === request) {
+      pending = undefined;
+      button.disabled = false;
+    }
+  }
+});
+
+for (const player of [get("original"), get("edited")]) {
+  player.addEventListener("play", () => {
+    (player === get("original") ? get("edited") : get("original")).pause();
+  });
+}
+
+fetch("/sentences")
+  .then(response => {
+    if (!response.ok) throw new Error("Không tải được câu thử.");
+    return response.json();
+  })
+  .then(data => {
+    sentences = data;
+    chooseSentence();
+  })
+  .catch(error => status.textContent = error.message);
+</script>
+</body>
+</html>

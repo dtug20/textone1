@@ -1,5 +1,6 @@
 import { TextToSpeechDetailView } from "@/features/text-to-speech/views/text-to-speech-detail-view";
 import { trpc, HydrateClient, prefetch } from "@/trpc/server";
+import { prosodyPitchEnabled } from "@/lib/env";
 
 export default async function TextToSpeechDetailPage({
     params,
@@ -14,7 +15,7 @@ export default async function TextToSpeechDetailPage({
 
     return (
         <HydrateClient>
-            <TextToSpeechDetailView generationId={generationId} />
+            <TextToSpeechDetailView generationId={generationId} pitchEnabled={prosodyPitchEnabled} />
 
         </HydrateClient>
     );
