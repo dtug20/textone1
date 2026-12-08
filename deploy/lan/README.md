@@ -54,6 +54,19 @@ the web API. Close popup: audio should continue. Pause/seek: old audio must stop
 be discarded. This is computer-specific; other viewers need their own tunnel or a
 properly authenticated public TLS endpoint.
 
+## Web LAN TTS
+
+`POST /api/realtime/lan-tts` requires a Clerk session with an active organization.
+Configure `FAST_TTS_API_URL` on the web server and set `FAST_TTS_VOICE_ID` to the
+voice record matching the worker's resident Piper voice. A request for another
+voice returns a conflict. The organization is read from the Clerk session.
+
+Run `node --import tsx --test tests/api/lan-tts-route.test.mjs` for the web route
+and `python -m unittest tests.python.test_tts_concurrency` for model locking.
+The Piper test uses the service source in this repository. Set
+`VITERBOX_SERVICE_SOURCE` to the separately maintained `viterbox_tts.py` to also
+run the Viterbox tests.
+
 ## Limits and operations
 
 For YouTube, extension 0.8.3 first uses publisher-supplied timestamped English

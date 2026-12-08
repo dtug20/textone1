@@ -1,12 +1,19 @@
-"""Exercise the deployed model critical section without requiring a local GPU."""
+"""Exercise model locks without requiring local model weights or a GPU."""
 from collections import OrderedDict
 import ast
 import concurrent.futures
 import io
+import os
 from pathlib import Path
 import threading
 import time
 import unittest
+import wave
+from types import SimpleNamespace
+
+
+ROOT = Path(__file__).resolve().parents[2]
+VITERBOX_SOURCE = Path(os.environ.get('VITERBOX_SERVICE_SOURCE', ROOT / 'viterbox_tts.py'))
 
 
 class Model:
@@ -38,7 +45,7 @@ class Model:
 
 
 def service():
-    tree = ast.parse(Path('viterbox_tts.py').read_text())
+    tree = ast.parse(VITERBOX_SOURCE.read_text(encoding='utf-8'))
     cls = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == 'ViterboxService')
     methods = [node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name in ('_generate_audio', '_generate_locked')]
     for method in methods:
@@ -52,7 +59,9 @@ def service():
     return instance
 
 
-class ConcurrencyTest(unittest.TestCase):
+@unittest.skipUnless(VITERBOX_SOURCE.is_file() or 'VITERBOX_SERVICE_SOURCE' in os.environ,
+                     'External Viterbox source is unavailable; set VITERBOX_SERVICE_SOURCE to run these tests')
+class ViterboxConcurrencyTest(unittest.TestCase):
     def test_simultaneous_voice_requests_never_overlap_shared_model(self):
         svc = service()
         with concurrent.futures.ThreadPoolExecutor(max_workers=5) as pool:
@@ -84,6 +93,56 @@ class ConcurrencyTest(unittest.TestCase):
             svc._generate_audio('hello', 'voice-a')
         self.assertFalse(svc.model_lock.locked())
         self.assertEqual(svc._generate_audio('hello', 'voice-b'), b'voice-b')
+
+
+class PiperConcurrencyTest(unittest.TestCase):
+    def test_concurrent_requests_share_one_resident_voice_without_overlapping(self):
+        source = ROOT / 'services/realtime/tts/fast_tts.py'
+        tree = ast.parse(source.read_text(encoding='utf-8'))
+        function = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'synthesize')
+        function.decorator_list = []
+
+        class Voice:
+            active = 0
+            peak_active = 0
+
+            def synthesize_wav(self, text, writer, syn_config):
+                self.active += 1
+                try:
+                    self.peak_active = max(self.peak_active, self.active)
+                    time.sleep(0.01)
+                    writer.setnchannels(1)
+                    writer.setsampwidth(2)
+                    writer.setframerate(16000)
+                    writer.writeframes(int(text).to_bytes(2, 'little'))
+                finally:
+                    self.active -= 1
+
+        voice = Voice()
+        scope = {
+            'SynthesisRequest': object,
+            'SynthesisConfig': SimpleNamespace,
+            'Response': lambda body, **kwargs: body,
+            'voices': {'vi': voice},
+            'BASE_VOICE_F0': {'vi': 215.0},
+            'lock': threading.Lock(),
+            'io': io,
+            'wave': wave,
+            'time': time,
+        }
+        exec(compile(ast.Module(body=[function], type_ignores=[]), str(source), 'exec'), scope)
+
+        def render(index):
+            request = SimpleNamespace(text=str(index), language='vi', clone_voice=False,
+                                      speaker_f0=None, speaker_gender=None, length_scale=0.76)
+            return scope['synthesize'](request)
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+            outputs = list(pool.map(render, range(6)))
+        self.assertEqual(voice.peak_active, 1)
+        for index, output in enumerate(outputs):
+            with wave.open(io.BytesIO(output), 'rb') as reader:
+                self.assertEqual(reader.readframes(1), index.to_bytes(2, 'little'))
 
 
 if __name__ == '__main__':

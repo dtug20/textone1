@@ -20,6 +20,7 @@ export const env = createEnv({
         // Resident Piper voice on the LAN GPU host. Vietnamese synthesis uses it
         // when set; English keeps the Chatterbox endpoint.
         FAST_TTS_API_URL: z.url().optional(),
+        FAST_TTS_VOICE_ID: z.string().min(1).optional(),
     },
     client: {
         NEXT_PUBLIC_R2_PUBLIC_URL: z.string().url(),
