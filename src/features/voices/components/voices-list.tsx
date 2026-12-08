@@ -1,17 +1,26 @@
 import { AudioLines, Mic, Volume2 } from "lucide-react";
 
+import { useI18n } from "@/i18n/client";
 import { VoiceCard } from "./voice-card";
-import type { VoiceItem } from "./voice-card";
+import type { VoiceCardMode, VoiceItem } from "./voice-card";
 
 interface VoicesListProps {
     title: string;
+    emptyDescription: string;
     voices: VoiceItem[];
+    mode: VoiceCardMode;
+    action?: React.ReactNode;
 };
 
 export function VoicesList({
     title,
-    voices
+    emptyDescription,
+    voices,
+    mode,
+    action,
 }: VoicesListProps) {
+    const { t } = useI18n();
+
     if (!voices.length) {
         return (
             <div className="space-y-4">
@@ -34,12 +43,13 @@ export function VoicesList({
                     </div>
 
                     <p className="text-lg font-semibold tracking-tight text-foreground">
-                        No voices found
+                        {t("voices.noVoices")}
                     </p>
 
                     <p className="max-w-md text-center text-sm text-muted-foreground">
-                        {title} will appear here
+                        {emptyDescription}
                     </p>
+                    {action}
                 </div>
             </div>
         )
@@ -52,6 +62,7 @@ export function VoicesList({
                     <VoiceCard
                         key={voice.id}
                         voice={voice}
+                        mode={mode}
                     />
                 ))}
             </div>

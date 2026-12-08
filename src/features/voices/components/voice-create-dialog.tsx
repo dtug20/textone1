@@ -19,6 +19,7 @@ import {
     DrawerTrigger,
 } from "@/components/ui/drawer";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useI18n } from "@/i18n/client";
 import { VoiceCreateForm } from "./voice-create-form";
 import { Button } from "@/components/ui/button";
 
@@ -34,6 +35,7 @@ export function VoiceCreateDialog({
     onOpenChange,
 }: VoiceCreateDialogProps) {
     const isMobile = useIsMobile();
+    const { t } = useI18n();
 
     if (isMobile) {
         return (
@@ -44,9 +46,9 @@ export function VoiceCreateDialog({
                 {children && <DrawerTrigger asChild>{children}</DrawerTrigger>}
                 <DrawerContent>
                     <DrawerHeader>
-                        <DrawerTitle>Create custom voice</DrawerTitle>
+                        <DrawerTitle>{t("voiceCreate.title")}</DrawerTitle>
                         <DrawerDescription>
-                            Upload or record an audio sample to add a new voice to your library.
+                            {t("voiceCreate.description")}
                         </DrawerDescription>
                     </DrawerHeader>
                     <VoiceCreateForm
@@ -58,7 +60,7 @@ export function VoiceCreateDialog({
                                     <Button
                                         variant="outline"
                                     >
-                                        Cancel
+                                        {t("common.cancel")}
                                     </Button>
                                 </DrawerClose>
 
@@ -78,9 +80,9 @@ export function VoiceCreateDialog({
             {children && <DialogTrigger asChild>{children}</DialogTrigger>}
             <DialogContent>
                 <DialogHeader className="text-left">
-                    <DialogTitle>Create custom voice</DialogTitle>
+                    <DialogTitle>{t("voiceCreate.title")}</DialogTitle>
                     <DialogDescription>
-                        Upload or record an audio sample to add a new voice to your library.
+                        {t("voiceCreate.description")}
                     </DialogDescription>
                 </DialogHeader>
                 <VoiceCreateForm />

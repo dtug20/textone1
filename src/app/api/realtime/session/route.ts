@@ -14,7 +14,7 @@ export async function POST(request: Request) {
     const secret = process.env.REALTIME_SESSION_SECRET;
     if (!secret || secret.length < 32 || !process.env.REALTIME_API_URL) return Response.json({ error: "Realtime service is not configured" }, { status: 503 });
     if (input.data.mode === "dub") {
-        const voice = await prisma.voice.findFirst({ where: { id: input.data.voiceId, OR: [{ variant: "SYSTEM" }, { variant: "CUSTOM", orgId }] } });
+        const voice = await prisma.voice.findFirst({ where: { id: input.data.voiceId, OR: [{ variant: "SYSTEM" }, { variant: "CUSTOM", orgId }, { variant: "CUSTOM", isPublic: true, savedBy: { some: { orgId } } }] } });
         if (!voice?.r2ObjectKey) return Response.json({ error: "Voice unavailable" }, { status: 404 });
     }
     const { cloneVoice, ...rest } = input.data;

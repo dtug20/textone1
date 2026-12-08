@@ -1,6 +1,9 @@
+'use client';
+
 import { Settings } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { useI18n } from "@/i18n/client";
 import {
     Drawer,
     DrawerContent,
@@ -22,18 +25,20 @@ export function SettingsDrawer({
     onOpenChange,
     children,
 }: SettingsDrawerProps) {
+    const { t } = useI18n();
+
     return (
         <Drawer open={open} onOpenChange={onOpenChange}>
             {children ?? (
                 <DrawerTrigger asChild>
-                    <Button variant="outline" size="sm">
+                    <Button variant="outline" size="sm" aria-label={t("tts.settings")}>
                         <Settings className="size-4" />
                     </Button>
                 </DrawerTrigger>
             )}
             <DrawerContent>
                 <DrawerHeader>
-                    <DrawerTitle>Settings</DrawerTitle>
+                    <DrawerTitle>{t("tts.settings")}</DrawerTitle>
                 </DrawerHeader>
                 <div className="over-flow-y-auto">
                     <SettingsPanelSettings />

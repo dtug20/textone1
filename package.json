@@ -14,12 +14,13 @@
     "check": "npm run lint -- --max-warnings=0 && npm run test && npm run typecheck",
     "check:production": "node scripts/ops/check-production.mjs",
     "vercel-build": "node scripts/ops/check-production.mjs --vercel && npm run check && npm run build && node scripts/ops/deploy-migrations.mjs",
-    "db:deploy": "prisma migrate deploy"
+    "db:deploy": "node scripts/ops/db-deploy.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.997.0",
     "@aws-sdk/s3-request-presigner": "^3.997.0",
     "@base-ui/react": "^1.4.1",
+    "@clerk/localizations": "^4.16.0",
     "@clerk/nextjs": "^7.2.5",
     "@dicebear/collection": "^9.4.2",
     "@dicebear/core": "^9.4.2",

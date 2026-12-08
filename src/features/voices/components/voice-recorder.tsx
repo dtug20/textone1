@@ -11,6 +11,7 @@ import {
 import { cn, formatFileSize } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { useAudioPlayback } from "@/hooks/use-audio-playback";
+import { useI18n } from "@/i18n/client";
 import { useAudioRecorder } from "../hooks/use-audio-recorder";
 
 function formatTime(seconds: number) {
@@ -30,6 +31,7 @@ export function VoiceRecorder({
     onFileChange: (file: File | null) => void;
     isInvalid?: boolean;
 }) {
+    const { t } = useI18n();
     const { isPlaying, togglePlay } = useAudioPlayback(file);
 
     const {
@@ -60,14 +62,14 @@ export function VoiceRecorder({
     if (error) {
         return (
             <div className="flex flex-col items-center gap-4 rounded-2xl border border-destructive/50 bg-destructive/5 px-6 py-10">
-                <p className="text-center text-sm text-destructive">{error}</p>
+                <p className="text-center text-sm text-destructive">{t(`recorder.${error}`)}</p>
                 <Button
                     type="button"
                     variant="outline"
                     size="sm"
                     onClick={resetRecording}
                 >
-                    Try again
+                    {t("recorder.tryAgain")}
                 </Button>
             </div>
         );
@@ -98,7 +100,7 @@ export function VoiceRecorder({
                     variant="ghost"
                     size="icon-sm"
                     onClick={togglePlay}
-                    title={isPlaying ? "Pause" : "Play"}
+                    title={t(isPlaying ? "common.pause" : "common.play")}
                 >
                     {isPlaying ? (
                         <Pause className="size-4" />
@@ -112,7 +114,7 @@ export function VoiceRecorder({
                     variant="ghost"
                     size="icon-sm"
                     onClick={handleReRecord}
-                    title="Re-record"
+                    title={t("recorder.reRecord")}
                 >
                     <RotateCcw className="size-4" />
                 </Button>
@@ -122,7 +124,7 @@ export function VoiceRecorder({
                     variant="ghost"
                     size="icon-sm"
                     onClick={handleReRecord}
-                    title="Remove"
+                    title={t("recorder.remove")}
                 >
                     <X className="size-4" />
                 </Button>
@@ -144,7 +146,7 @@ export function VoiceRecorder({
                         onClick={handleStop}
                     >
                         <Square className="size-3" />
-                        Stop
+                        {t("recorder.stop")}
                     </Button>
                 </div>
             </div>
@@ -162,10 +164,10 @@ export function VoiceRecorder({
 
             <div className="flex flex-col items-center gap-1.5">
                 <p className="text-base font-semibold tracking-tight">
-                    Record your voice
+                    {t("recorder.title")}
                 </p>
                 <p className="text-center text-sm text-muted-foreground">
-                    Click to record to start capturing audio
+                    {t("recorder.hint")}
                 </p>
             </div>
             <Button
@@ -175,7 +177,7 @@ export function VoiceRecorder({
                 onClick={startRecording}
             >
                 <Mic className="size-3.5" />
-                Record
+                {t("voiceCreate.record")}
             </Button>
         </div>
     );

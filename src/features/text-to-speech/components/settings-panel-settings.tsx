@@ -9,14 +9,16 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Slider } from "@/components/ui/slider";
 import { useTypedAppFormContext } from "@/hooks/use-app-form";
 import { useTRPC } from "@/trpc/client";
+import { useI18n } from "@/i18n/client";
 
 import { sliders } from "@/features/text-to-speech/data/sliders";
-import { EMOTIONAL_TEXT_MAX_LENGTH, emotionLabels, emotionSchema } from "../data/emotion";
+import { EMOTIONAL_TEXT_MAX_LENGTH, emotionSchema } from "../data/emotion";
 import { ttsFormOptions } from "./text-to-speech-form";
 import { VoiceSelector } from "./voice-selector";
 
 export function SettingsPanelSettings() {
     const form = useTypedAppFormContext(ttsFormOptions);
+    const { t } = useI18n();
     const isSubmitting = useStore(form.store, (s) => s.isSubmitting);
     const emotionalPresetSelected = useStore(form.store, (s) => s.values.emotion !== "default");
     const trpc = useTRPC();
@@ -37,7 +39,7 @@ export function SettingsPanelSettings() {
                     <form.Field name="emotion">
                         {(field) => (
                             <Field className="gap-2">
-                                <FieldLabel htmlFor={emotionId}>Cảm xúc toàn câu</FieldLabel>
+                                <FieldLabel htmlFor={emotionId}>{t("tts.emotion")}</FieldLabel>
                                 <NativeSelect
                                     id={emotionId}
                                     aria-describedby={`${emotionId}-description`}
@@ -47,14 +49,14 @@ export function SettingsPanelSettings() {
                                 >
                                     {emotionSchema.options.map((emotion) => (
                                         <NativeSelectOption key={emotion} value={emotion} disabled={emotion !== "default" && !emotionalTtsEnabled}>
-                                            {emotionLabels[emotion]}
+                                            {t(`emotion.${emotion}`)}
                                         </NativeSelectOption>
                                     ))}
                                 </NativeSelect>
                                 <FieldDescription id={`${emotionId}-description`}>
                                     {emotionalTtsEnabled
-                                        ? `Vui và Buồn hỗ trợ tiếng Việt tối đa ${EMOTIONAL_TEXT_MAX_LENGTH} ký tự, dùng cấu hình sinh riêng.`
-                                        : "Máy chủ chưa bật tạo giọng cảm xúc."}
+                                        ? t("tts.emotionHint", { max: EMOTIONAL_TEXT_MAX_LENGTH })
+                                        : t("tts.emotionDisabled")}
                                 </FieldDescription>
                             </Field>
                         )}
@@ -63,13 +65,13 @@ export function SettingsPanelSettings() {
                         <form.Field key={slider.id} name={slider.id}>
                             {(field) => (
                                 <Field>
-                                    <FieldLabel>{slider.label}</FieldLabel>
+                                    <FieldLabel>{t(`slider.${slider.id}.label`)}</FieldLabel>
                                     <div className="flex items-center justify-between">
                                         <span className="text-xs text-muted-foreground">
-                                            {slider.leftLabel}
+                                            {t(`slider.${slider.id}.left`)}
                                         </span>
                                         <span className="text-xs text-muted-foreground">
-                                            {slider.rightLabel}
+                                            {t(`slider.${slider.id}.right`)}
                                         </span>
                                     </div>
                                     <Slider

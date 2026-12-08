@@ -3,15 +3,18 @@ import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
 import { SidebarTrigger } from "@/components/ui/sidebar";
+import { getI18n } from "@/i18n/server";
 import { cn } from "@/lib/utils";
 
-export function PageHeader({
+export async function PageHeader({
     title,
     className,
 }: {
     title: string;
     className?: string;
 }) {
+    const { t } = await getI18n();
+
     return (
         <div
             className={cn(
@@ -27,14 +30,14 @@ export function PageHeader({
                 <Button variant="outline" size="sm" asChild>
                     <Link href="mailto:dtug204@gmail.com">
                         <ThumbsUp />
-                        <span className="hidden lg:block">Feedback</span>
+                        <span className="hidden lg:block">{t("common.feedback")}</span>
                     </Link>
                 </Button>
 
                 <Button variant="outline" size="sm" asChild>
                     <Link href="mailto:dtug204@gmail.com">
                         <Headphones />
-                        <span className="hidden lg:block">Need help?</span>
+                        <span className="hidden lg:block">{t("common.needHelp")}</span>
                     </Link>
                 </Button>
             </div>

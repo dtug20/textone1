@@ -12,6 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { useTypedAppFormContext } from "@/hooks/use-app-form";
 import { detectLanguage } from "@/lib/language-detection";
+import { useI18n } from "@/i18n/client";
 import { isWholePhrase, punctuationPrompt } from "../data/emphasis";
 
 import {
@@ -24,6 +25,7 @@ import { PromptSuggestions } from "./prompt-suggestion";
 
 export function TextInputPanel({ pitchEnabled }: { pitchEnabled: boolean }) {
     const form = useTypedAppFormContext(ttsFormOptions);
+    const { t, intlLocale } = useI18n();
     const [selection, setSelection] = useState<{ start: number; end: number } | null>(null);
 
     const text = useStore(form.store, (s) => s.values.text);
@@ -72,7 +74,7 @@ export function TextInputPanel({ pitchEnabled }: { pitchEnabled: boolean }) {
                                     ? { start: selectionStart, end: selectionEnd }
                                     : null);
                             }}
-                            placeholder="Start typing or paste your text here..."
+                            placeholder={t("tts.placeholder")}
                             className="absolute inset-0 resize-none border-0 bg-transparent p-4 pb-6 lg:p-6 lg:pb-8 text-base! leading-relaxed tracking-tight shadow-none wrap-break-word focus-visible:ring-0"
                             maxLength={TEXT_MAX_LENGTH}
                             disabled={isSubmitting}
@@ -87,7 +89,7 @@ export function TextInputPanel({ pitchEnabled }: { pitchEnabled: boolean }) {
             <div className="shrink-0 p-4 lg:p-6">
                 <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
                     <Button type="button" size="sm" variant="outline" onMouseDown={(event) => event.preventDefault()} onClick={markSelection} disabled={!canMark || isSubmitting}>
-                        Đánh dấu cụm đã chọn
+                        {t("tts.markSelection")}
                     </Button>
                     {emphasis && (
                         <>
@@ -111,7 +113,7 @@ export function TextInputPanel({ pitchEnabled }: { pitchEnabled: boolean }) {
                                         })}
                                         disabled={!pitchEnabled || isSubmitting}
                                     >
-                                        {pitchSemitones === 1 ? "Nhấn nhẹ (+1)" : "Nhấn mạnh (+2)"}
+                                        {t(pitchSemitones === 1 ? "tts.pitchLight" : "tts.pitchStrong")}
                                     </Button>
                                 );
                             })}
@@ -125,9 +127,9 @@ export function TextInputPanel({ pitchEnabled }: { pitchEnabled: boolean }) {
                                     gainDb: emphasis.mode === "pitch" ? 1.5 : emphasis.gainDb,
                                 })}
                                 disabled={!canPunctuateMarked || isSubmitting}
-                                title="Thử nghiệm với tiếng Việt: thêm dấu phẩy trước cụm khi tạo lại cả câu"
+                                title={t("tts.commaTitle")}
                             >
-                                Ngữ điệu · dấu phẩy
+                                {t("tts.comma")}
                             </Button>
                             <Button
                                 type="button"
@@ -140,7 +142,7 @@ export function TextInputPanel({ pitchEnabled }: { pitchEnabled: boolean }) {
                                 })}
                                 disabled={isSubmitting}
                             >
-                                Âm lượng
+                                {t("tts.volume")}
                             </Button>
                             {emphasis.mode === "gain" && ([0.75, 1.5, 2.5] as const).map((gainDb) => (
                                 <Button
@@ -156,22 +158,22 @@ export function TextInputPanel({ pitchEnabled }: { pitchEnabled: boolean }) {
                                 </Button>
                             ))}
                             {emphasis.mode === "punctuation" && (
-                                <span className="text-muted-foreground">Bản thử: thêm dấu phẩy trước cụm khi tạo giọng; văn bản gốc được giữ nguyên.</span>
+                                <span className="text-muted-foreground">{t("tts.commaHint")}</span>
                             )}
                             {emphasis.mode === "pitch" && !pitchEnabled && (
-                                <span className="text-muted-foreground">Chỉnh cao độ đang tắt. Chọn chế độ khác hoặc bỏ nhấn để tạo lại.</span>
+                                <span className="text-muted-foreground">{t("tts.pitchDisabled")}</span>
                             )}
                             <Button type="button" size="sm" variant="ghost" onClick={() => form.setFieldValue("emphasis", null)} disabled={isSubmitting}>
-                                Bỏ nhấn
+                                {t("tts.clearEmphasis")}
                             </Button>
                         </>
                     )}
                     {text.length > 300 ? (
-                        <span className="text-muted-foreground">Nhấn cụm hiện hỗ trợ tối đa 300 ký tự.</span>
+                        <span className="text-muted-foreground">{t("tts.emphasisMaxLength")}</span>
                     ) : selectedPhrase && !canMark ? (
-                        <span className="text-muted-foreground">Chọn trọn từ/cụm xuất hiện một lần, tối đa 12 từ và 100 ký tự.</span>
+                        <span className="text-muted-foreground">{t("tts.emphasisRule")}</span>
                     ) : !emphasis ? (
-                        <span className="text-muted-foreground">Bôi đen từ/cụm trong văn bản để đặt nhấn.</span>
+                        <span className="text-muted-foreground">{t("tts.emphasisHint")}</span>
                     ) : null}
                 </div>
                 {/* Mobile layout */}
@@ -198,15 +200,15 @@ export function TextInputPanel({ pitchEnabled }: { pitchEnabled: boolean }) {
                                 <span className="tabular-nums">
                                     ${(text.length * COST_PER_UNIT).toFixed(4)}
                                 </span>&nbsp;
-                                estimated
+                                {t("common.estimated")}
                             </span>
                         </Badge>
                         <div className="flex items-center gap-3">
                             <p className="text-xs tracking-tight">
-                                {text.length.toLocaleString()}
+                                {text.length.toLocaleString(intlLocale)}
                                 <span className="text-muted-foreground">
-                                    &nbsp;/&nbsp;{TEXT_MAX_LENGTH.toLocaleString()}
-                                    &nbsp;characters
+                                    &nbsp;/&nbsp;{TEXT_MAX_LENGTH.toLocaleString(intlLocale)}
+                                    &nbsp;{t("common.characters")}
                                 </span>
                             </p>
                             <GenerateButton

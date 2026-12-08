@@ -99,7 +99,7 @@ export async function POST(request: Request) {
             url.searchParams.set("target", session.mode === "dub" ? session.target : session.source);
             const [response, voice] = await Promise.all([
                 fetch(url, { method: "POST", headers: { "Content-Type": "audio/wav", "x-api-key": env.CHATTERBOX_API_KEY }, body: audio, signal }),
-                session.mode === "dub" ? prisma.voice.findFirst({ where: { id: session.voiceId, OR: [{ variant: "SYSTEM" }, { variant: "CUSTOM", orgId: session.orgId }] }, select: { r2ObjectKey: true } }) : null,
+                session.mode === "dub" ? prisma.voice.findFirst({ where: { id: session.voiceId, OR: [{ variant: "SYSTEM" }, { variant: "CUSTOM", orgId: session.orgId }, { variant: "CUSTOM", isPublic: true, savedBy: { some: { orgId: session.orgId } } }] }, select: { r2ObjectKey: true } }) : null,
             ]);
             if (!response.ok) throw new Error(`STT_HTTP_${response.status}`);
             recognized = resultSchema.parse(await response.json());

@@ -2,6 +2,7 @@
 
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { useI18n } from "@/i18n/client";
 
 export function GenerateButton({
     size,
@@ -16,6 +17,8 @@ export function GenerateButton({
     onSubmit: () => void;
     className?: string;
 }) {
+    const { t } = useI18n();
+
     return (
         <Button
             size={size}
@@ -26,11 +29,11 @@ export function GenerateButton({
             {isSubmitting ? (
                 <>
                     <Spinner className="size-3" />
-                    Generating...
+                    {t("tts.generating")}
                 </>
 
             ) : (
-                "Generate speech"
+                t("tts.generate")
 
             )}
         </Button>

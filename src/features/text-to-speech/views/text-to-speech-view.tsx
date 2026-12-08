@@ -11,7 +11,7 @@ import {
     defaultTTSValues,
     type TTSFormValues
 } from "../components/text-to-speech-form";
-import { TTSVoicesProvider } from "../contexts/tts-voices-context";
+import { TTSVoicesProvider, groupTTSVoices } from "../contexts/tts-voices-context";
 
 export function TextToSpeechView({
     initialValues,
@@ -26,9 +26,8 @@ export function TextToSpeechView({
         data: voices,
     } = useSuspenseQuery(trpc.voices.getAll.queryOptions());
 
-    const { custom: customVoices, system: systemVoices } = voices;
-
-    const allVoices = [...customVoices, ...systemVoices];
+    const voiceGroups = groupTTSVoices(voices);
+    const { allVoices } = voiceGroups;
     const fallbackVoice = allVoices[0]?.id ?? "";
 
     // Requested voice may no longer exist (deleted); fall back to first available
@@ -45,7 +44,7 @@ export function TextToSpeechView({
     };
 
     return (
-        <TTSVoicesProvider value={{ customVoices, systemVoices, allVoices }}>
+        <TTSVoicesProvider value={voiceGroups}>
             <TextToSpeechForm defaultValues={defaultValues}>
                 <div className="flex min-h-0 flex-1 overflow-hidden">
                     <div className="flex min-h-0 flex-1 flex-col">

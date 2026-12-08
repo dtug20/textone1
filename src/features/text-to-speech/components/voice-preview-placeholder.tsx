@@ -1,9 +1,14 @@
+'use client';
+
 import { AudioLines, BookOpen, Sparkles, Volume2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { useI18n } from "@/i18n/client";
 import Link from "next/link";
 
 export function VoicePreviewPlaceholder() {
+    const { t } = useI18n();
+
     return (
         <div className="hidden flex-1 lg:flex h-full flex-col items-center justify-center gap-6 border-t">
             <div className="flex flex-col items-center gap-3">
@@ -23,16 +28,16 @@ export function VoicePreviewPlaceholder() {
 
                 </div>
                 <p className="text-lg font-semibold tracking-tight text-foreground">
-                    Preview will appear here
+                    {t("tts.placeholderTitle")}
                 </p>
                 <p className="max-w-64 text-center text-sm text-muted-foreground">
-                    Once you generate, your audio result will appear here. Sit back and relax.
+                    {t("tts.placeholderHint")}
                 </p>
             </div>
             <Button variant="outline" size="sm" asChild>
                 <Link href="mailto:dtug204@gmail.com">
                     <BookOpen />
-                    Don&apos;t know how?
+                    {t("tts.howTo")}
                 </Link>
             </Button>
         </div>

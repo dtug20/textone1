@@ -1,3 +1,5 @@
+'use client';
+
 import { History, Settings } from "lucide-react";
 
 import {
@@ -6,6 +8,7 @@ import {
     TabsList,
     TabsTrigger
 } from "@/components/ui/tabs";
+import { useI18n } from "@/i18n/client";
 
 import { SettingsPanelSettings } from "./settings-panel-settings";
 import { SettingsPanelHistory } from "./settings-panel-history";
@@ -14,6 +17,8 @@ const tabTriggerClassName =
     "flex-1 h-full gap-2 bg-transparent rounded-none border-x-0 border-t-0 border-b-px border-b-transparent shadow-none data-[state=active]:border-b-foreground group-data-[variant=default]/tab-list:data-[state=active]:shadow-none";
 
 export function SettingsPanel() {
+    const { t } = useI18n();
+
     return (
         <div className="hidden w-105 min-h-0 flex-col border-l lg:flex">
             <Tabs
@@ -23,11 +28,11 @@ export function SettingsPanel() {
                 <TabsList className="w-full bg-transparent rounded-none border-b h-12 group-data-[orientation=horizontal]/tabs:h-12 p-0">
                     <TabsTrigger value="settings" className={tabTriggerClassName}>
                         <Settings className="size-4" />
-                        Settings
+                        {t("tts.settings")}
                     </TabsTrigger>
                     <TabsTrigger value="history" className={tabTriggerClassName}>
                         <History className="size-4" />
-                        History
+                        {t("tts.history")}
                     </TabsTrigger>
                 </TabsList>
 

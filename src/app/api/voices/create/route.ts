@@ -5,11 +5,10 @@ import { prisma } from "@/lib/db";
 import { uploadAudio } from "@/lib/r2";
 import { isVoicePackWav } from "@/lib/voice-packs";
 import { VOICE_CATEGORIES } from "@/features/voices/data/voice-categories";
-import type { VoiceCategory } from "@/generated/prisma/client";
 
 const createVoiceSchema = z.object({
     name: z.string().min(1, "Voice name is required"),
-    category: z.enum(VOICE_CATEGORIES as [VoiceCategory, ...VoiceCategory[]]),
+    category: z.enum(VOICE_CATEGORIES),
     language: z.string().min(1, "Language is required"),
     description: z.string().nullish(),
 });
