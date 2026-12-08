@@ -116,6 +116,11 @@ export function DashboardSidebar() {
             icon: LayoutGrid
         },
         {
+            title: "Download voice packs",
+            url: "/voice-packs",
+            icon: Volume2
+        },
+        {
             title: "Text to speech",
             url: "/text-to-speech",
             icon: AudioLines

@@ -3,6 +3,7 @@ import { parseBuffer } from "music-metadata";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { uploadAudio } from "@/lib/r2";
+import { isVoicePackWav } from "@/lib/voice-packs";
 import { VOICE_CATEGORIES } from "@/features/voices/data/voice-categories";
 import type { VoiceCategory } from "@/generated/prisma/client";
 
@@ -96,14 +97,17 @@ export async function POST(request: Request) {
 
     let createVoiceId: string | null = null;
     try {
+        const buffer = Buffer.from(fileBuffer);
         const voice = await prisma.voice.create({
             data: {
                 name,
                 variant: "CUSTOM",
                 orgId,
+                createdByUserId: userId,
                 description,
                 category,
                 language,
+                isWavReference: isVoicePackWav(buffer),
             },
             select: {
                 id: true,
@@ -114,7 +118,7 @@ export async function POST(request: Request) {
         const r2ObjectKey = `voices/orgs/${orgId}/${voice.id}`;
 
         await uploadAudio({
-            buffer: Buffer.from(fileBuffer),
+            buffer,
             key: r2ObjectKey,
             contentType: normalizedContentType,
         });
