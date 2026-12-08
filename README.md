@@ -19,7 +19,7 @@ TexTone là nền tảng tạo giọng nói từ văn bản (TTS), quản lý gi
 ## Yêu cầu
 
 - Node.js và npm tương thích với Next.js 16.
-- PostgreSQL, tài khoản Clerk và kho đối tượng tương thích S3 đã cấu hình cho ứng dụng.
+- PostgreSQL, tài khoản Clerk và Cloudflare R2 đã cấu hình cho ứng dụng.
 - Các dịch vụ Chatterbox, Viterbox và STT/dịch trên Modal.
 - Chrome 116 trở lên để sử dụng TexTone.
 
@@ -43,23 +43,9 @@ Tạo hoặc cập nhật `.env`. Không đưa khóa bí mật vào extension ho
 | Ứng dụng | `APP_URL` (ví dụ `http://localhost:3000`) |
 | Cơ sở dữ liệu | `DATABASE_URL` |
 | Xác thực Clerk | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` |
-| Lưu trữ R2 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`. Có thể đặt `NEXT_PUBLIC_R2_PUBLIC_URL` cho URL nghe mẫu công khai. |
+| Lưu trữ R2 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME` |
 | Tạo giọng nói | `CHATTERBOX_API_URL`, `CHATTERBOX_API_KEY`, `VITERBOX_API_URL` |
 | TexTone | `REALTIME_API_URL`, `REALTIME_SESSION_SECRET` |
-
-**Dùng Supabase Storage cho bản thử.** Tạo bucket riêng tư rồi lấy **Endpoint**, **Region** và tạo cặp khóa trong **Storage → S3 Connection**. Thêm các biến sau vào môi trường Preview.
-
-| Biến | Giá trị |
-| --- | --- |
-| `S3_ENDPOINT` | Endpoint từ Supabase, dạng `https://<project-ref>.storage.supabase.co/storage/v1/s3` |
-| `S3_REGION` | Region do Supabase hiển thị |
-| `R2_ACCESS_KEY_ID` | S3 Access Key ID của Supabase |
-| `R2_SECRET_ACCESS_KEY` | S3 Secret Access Key của Supabase |
-| `R2_BUCKET_NAME` | Tên bucket Supabase |
-
-Cấu hình S3 dùng các tên biến khóa và bucket hiện có. Với bucket riêng tư, bỏ biến `NEXT_PUBLIC_R2_PUBLIC_URL` để web phát mẫu qua route có xác thực. Cấu hình R2 tiếp tục dùng `R2_ACCOUNT_ID` khi không đặt `S3_ENDPOINT`.
-
-Viterbox và Chatterbox cần truy cập được kho lưu trữ chứa mẫu giọng vì web gửi khóa đối tượng cho hai dịch vụ này. Với preset cảm xúc IndexTTS2, web tự đọc mẫu rồi gửi audio tới dịch vụ tạo giọng.
 
 Hai biến dành cho TexTone:
 

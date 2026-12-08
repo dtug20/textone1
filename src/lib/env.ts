@@ -1,12 +1,14 @@
 import { z } from "zod";
 import { createEnv } from "@t3-oss/env-nextjs";
-import { audioStorageEnvShape } from "./audio-storage-client";
 
 export const env = createEnv({
     server: {
         DATABASE_URL: z.string().min(1),
         APP_URL: z.string().min(1),
-        ...audioStorageEnvShape(process.env.S3_ENDPOINT),
+        R2_ACCOUNT_ID: z.string().min(1),
+        R2_ACCESS_KEY_ID: z.string().min(1),
+        R2_SECRET_ACCESS_KEY: z.string().min(1),
+        R2_BUCKET_NAME: z.string().min(1),
         CHATTERBOX_API_URL: z.url(),
         CHATTERBOX_API_KEY: z.string().min(1),
         VITERBOX_API_URL: z.url(),
@@ -21,7 +23,7 @@ export const env = createEnv({
         FAST_TTS_VOICE_ID: z.string().min(1).optional(),
     },
     client: {
-        NEXT_PUBLIC_R2_PUBLIC_URL: z.url().optional(),
+        NEXT_PUBLIC_R2_PUBLIC_URL: z.string().url(),
     },
     experimental__runtimeEnv: {
         NEXT_PUBLIC_R2_PUBLIC_URL: process.env.NEXT_PUBLIC_R2_PUBLIC_URL,
