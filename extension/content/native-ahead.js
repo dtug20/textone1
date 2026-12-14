@@ -68,8 +68,11 @@
     } catch (error) { await report({ stage: 'prepared', error: error.message }); }
     finally { polling = false; }
   }
-  const receive = (message, sender) => {
-    if (sender.id === chrome.runtime.id && message.target === 'native' && message.type === 'volume' && Number.isFinite(message.volume)) video.volume = Math.max(0, Math.min(1, message.volume));
+  const receive = (message, sender, reply) => {
+    if (sender.id === chrome.runtime.id && message?.target === 'native' && message.type === 'volume' && Number.isFinite(message.volume)) {
+      video.volume = Math.max(0, Math.min(1, message.volume));
+      reply?.({ ok: true });
+    }
   };
   chrome.runtime.onMessage.addListener(receive);
   function destroy() {

@@ -69,6 +69,20 @@ async function captions(tabId, token) {
   return result?.cues?.length ? result : null;
 }
 
+async function sendToOffscreen(payload, { retry = false } = {}) {
+  for (let attempt = 0; attempt < (retry ? 10 : 1); attempt++) {
+    try {
+      return await chrome.runtime.sendMessage({ ...payload, target: 'offscreen' });
+    } catch (error) {
+      if (!retry || !/receiving end does not exist|message port closed/i.test(String(error?.message || ''))) {
+        throw error;
+      }
+      await new Promise(resolve => setTimeout(resolve, 60));
+    }
+  }
+  return { ok: false };
+}
+
 async function startSession(message) {
   if (starting) throw new Error('Đang khởi động phiên.');
   starting = true;
@@ -81,14 +95,16 @@ async function startSession(message) {
     if (languages.expires && languages.expires <= Date.now()) throw new Error('Mã phiên đã hết hạn. Tạo mã mới tại textone.id.vn/realtime rồi dán lại vào đây.');
     const cloneVoice = Boolean(message.cloneVoice ?? languages.cloneVoice);
     await debugLog('session:start', { tabId: tab.id, url: tab.url, server, mode: languages.mode, source: languages.source, target: languages.target, cloneVoice, expiresInSeconds: languages.expires ? Math.round((languages.expires - Date.now()) / 1000) : null });
+    let createdOffscreen = false;
     if (!await chrome.offscreen.hasDocument()) {
       await chrome.offscreen.createDocument({
         url: 'offscreen.html',
         reasons: ['USER_MEDIA', 'AUDIO_PLAYBACK'],
         justification: 'Capture tab audio and play translated narration while popup is closed.',
       });
+      createdOffscreen = true;
     }
-    await chrome.runtime.sendMessage({ target: 'offscreen', type: 'stop' });
+    await sendToOffscreen({ type: 'stop' }, { retry: createdOffscreen }).catch(() => {});
     sourceTabId = tab.id;
     const startTab = async (sourceLabel = 'Âm thanh tab') => {
       sourceMode = 'tab';
@@ -105,18 +121,32 @@ async function startSession(message) {
     const captionData = await captions(tab.id, message.token).catch(async (error) => { await debugLog('captions:error', { error: error.message }); return null; });
     if (!captionData) return startTab('Âm thanh tab · YouTube không có phụ đề dịch phù hợp');
     sourceMode = 'youtube';
+    // Capture a clean reference sample of the video's speaker BEFORE attaching
+    // and pausing the player, so sentence #1 already uses the real cloned voice.
+    let voiceSample = '';
+    let sampleStreamId = '';
+    if (cloneVoice) {
+      const preStreamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tab.id }).catch(() => '');
+      if (preStreamId) {
+        const sampled = await sendToOffscreen({ type: 'sample-voice', streamId: preStreamId, volume: message.volume }, { retry: createdOffscreen }).catch(() => ({}));
+        voiceSample = sampled?.voiceSample || '';
+      }
+      if (currentOperation !== operation) return { ok: true };
+    }
     // A session that ended on a pipeline error leaves the player attached;
     // release it so a new Start does not fail with "Phiên cũ chưa dừng".
     await source(tab.id, 'detach').catch(() => {});
     const attached = await source(tab.id, 'attach', { readAhead: true, volume: message.volume });
-    await debugLog('captions:attached', { time: attached.time, duration: attached.duration, paused: attached.paused });
+    await debugLog('captions:attached', { time: attached.time, duration: attached.duration, paused: attached.paused, hasVoiceSample: Boolean(voiceSample) });
     await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content/native-playback-content.js'] });
-    const sampleStreamId = cloneVoice ? await chrome.tabCapture.getMediaStreamId({ targetTabId: tab.id }).catch(() => '') : '';
+    if (cloneVoice && !voiceSample) {
+      sampleStreamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tab.id }).catch(() => '');
+    }
     // A session that was just stopped keeps its server lease for a moment;
     // retry briefly instead of dropping to the slower tab-audio path.
     let result;
     for (let attempt = 1; attempt <= 4; attempt++) {
-      result = await chrome.runtime.sendMessage({ ...message, server, cloneVoice, streamId: sampleStreamId, target: 'offscreen', input: 'captions', videoId, captions: captionData.cues, duration: captionData.duration, position: attached.time || 0, sourceLabel: captionData.sourceLabel });
+      result = await chrome.runtime.sendMessage({ ...message, server, cloneVoice, voiceSample, streamId: sampleStreamId, target: 'offscreen', input: 'captions', videoId, captions: captionData.cues, duration: captionData.duration, position: attached.time || 0, sourceLabel: captionData.sourceLabel });
       if (!result?.error || !/đang bận|busy/i.test(result.error) || attempt === 4 || currentOperation !== operation) break;
       await debugLog('captions:pipeline-busy', { attempt });
       await new Promise(resolve => setTimeout(resolve, 2500));
@@ -156,7 +186,7 @@ async function stopSession() {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
-  if (sender.id !== chrome.runtime.id || message.target !== 'background') return;
+  if (sender.id !== chrome.runtime.id || !message || message.target !== 'background') return;
   if (message.type === 'state') {
     chrome.storage.session.set({ state: message.state }).catch(() => {});
     chrome.action.setBadgeText({ text: message.state?.active ? 'LIVE' : '' }).catch(() => {});
@@ -171,11 +201,13 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   (async () => {
     if (message.type === 'live-timeline') {
       if (sender.tab?.id !== sourceTabId) throw new Error('Tab không thuộc phiên.');
-      return chrome.runtime.sendMessage({ target: 'offscreen', type: 'live-timeline', timeline: message.timeline });
+      if (!await chrome.offscreen.hasDocument()) return { inactive: true };
+      return chrome.runtime.sendMessage({ target: 'offscreen', type: 'live-timeline', timeline: message.timeline }).catch(() => ({ inactive: true }));
     }
     if (message.type === 'native-next') {
       if (sender.tab?.id !== sourceTabId || sourceMode !== 'youtube') return { active: false };
-      return chrome.runtime.sendMessage({ target: 'offscreen', type: 'next' });
+      if (!await chrome.offscreen.hasDocument()) return { active: false };
+      return chrome.runtime.sendMessage({ target: 'offscreen', type: 'next' }).catch(() => ({ active: false }));
     }
     if (message.type === 'native-status') {
       if (sender.tab?.id !== sourceTabId || sourceMode !== 'youtube') return { ok: false };
@@ -188,8 +220,8 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       return { ok: true };
     }
     if (message.type === 'volume') {
-      if (sourceMode === 'youtube' && sourceTabId) return chrome.tabs.sendMessage(sourceTabId, { target: 'native', type: 'volume', volume: message.volume });
-      if (await chrome.offscreen.hasDocument()) return chrome.runtime.sendMessage({ target: 'offscreen', type: 'volume', volume: message.volume });
+      if (sourceMode === 'youtube' && sourceTabId) return chrome.tabs.sendMessage(sourceTabId, { target: 'native', type: 'volume', volume: message.volume }).catch(() => ({ ok: false }));
+      if (await chrome.offscreen.hasDocument()) return chrome.runtime.sendMessage({ target: 'offscreen', type: 'volume', volume: message.volume }).catch(() => ({ ok: false }));
       return { ok: true };
     }
     if (message.type === 'clone-voice') {
@@ -198,7 +230,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
         ? await chrome.tabCapture.getMediaStreamId({ targetTabId: sourceTabId }).catch(() => '')
         : '';
       if (await chrome.offscreen.hasDocument()) {
-        return chrome.runtime.sendMessage({ target: 'offscreen', type: 'clone-voice', cloneVoice, streamId });
+        return chrome.runtime.sendMessage({ target: 'offscreen', type: 'clone-voice', cloneVoice, streamId }).catch(() => ({ ok: false }));
       }
       return { ok: true };
     }

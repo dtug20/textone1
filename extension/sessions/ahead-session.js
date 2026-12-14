@@ -71,6 +71,11 @@ export class AheadSession {
           if (event.type === 'ready') {
             clearTimeout(timer); ready = true;
             this.debug('ahead:ready', { ms: Math.round(performance.now() - opened), protocol: event.protocol });
+            if (this.cloneVoice && this.voiceSample) {
+              this.voiceSampled = true;
+              this.send({ type: 'voice-sample', audio: this.voiceSample });
+              this.debug('ahead:voice-sample-sent', { bytes: this.voiceSample.length });
+            }
             if (this.input === 'captions') this.uploadCaptions();
             // A fresh server starts at generation 0; move it to ours so later
             // events are not discarded as belonging to an old seek.
@@ -151,9 +156,9 @@ export class AheadSession {
       source.connect(monitor).connect(context.destination);
       const collected = [];
       let totalSamples = 0;
-      const targetSamples = 16000 * 2.6;
+      const targetSamples = 16000 * 3.8;
       await new Promise((resolve) => {
-        const timer = setTimeout(resolve, 9000);
+        const timer = setTimeout(resolve, 45000);
         const processor = context.createScriptProcessor(4096, 1, 1);
         processor.onaudioprocess = (event) => {
           if (!this.alive || !this.cloneVoice) { clearTimeout(timer); resolve(); return; }
@@ -161,7 +166,7 @@ export class AheadSession {
           let sumSq = 0;
           for (let i = 0; i < input.length; i++) sumSq += input[i] * input[i];
           const rms = Math.sqrt(sumSq / input.length);
-          if (rms >= 0.012) {
+          if (rms >= 0.010) {
             const copy = new Float32Array(input.length);
             copy.set(input);
             collected.push(copy);
