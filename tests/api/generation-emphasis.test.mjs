@@ -7,7 +7,23 @@ import { z } from 'zod';
 import * as emphasisModule from '../../src/features/text-to-speech/data/emphasis.ts';
 import * as emotionModule from '../../src/features/text-to-speech/data/emotion.ts';
 
-const { emphasisSchema, isWholePhrase, punctuationPrompt, storedEmphasis } = emphasisModule.default ?? emphasisModule;
+const {
+  emphasesSchema,
+  emphasisSchema,
+  isWholePhrase,
+  MAX_EMPHASIS_PHRASE_LENGTH,
+  MAX_EMPHASIS_SPANS,
+  MAX_EMPHASIS_TEXT_LENGTH,
+  MAX_EMPHASIS_WORDS,
+  punctuationPrompt,
+  punctuationPromptMultiple,
+  shiftEmphasesForTextChange,
+  sortEmphases,
+  splitTextByEmphases,
+  storedEmphases,
+  storedEmphasis,
+  validateEmphasisSpan,
+} = emphasisModule.default ?? emphasisModule;
 const { emotionSchema, EMOTIONAL_TEXT_MAX_LENGTH, storedEmotion } = emotionModule.default ?? emotionModule;
 
 const code = ts.transpileModule(readFileSync(new URL('../../src/trpc/routers/generations.ts', import.meta.url), 'utf8'), {
@@ -33,7 +49,18 @@ function harness(language = 'en', { pitchEnabled = false, legacyService = false,
     '@/lib/r2': { uploadAudio: async ({ buffer }) => { uploaded.push(buffer); } },
     '@/lib/language-detection': { detectLanguage: () => language },
     '@/features/text-to-speech/data/constants': { TEXT_MAX_LENGTH: 5000 },
-    '@/features/text-to-speech/data/emphasis': { emphasisSchema, isWholePhrase, punctuationPrompt },
+    '@/features/text-to-speech/data/emphasis': {
+      emphasesSchema,
+      emphasisSchema,
+      isWholePhrase,
+      MAX_EMPHASIS_PHRASE_LENGTH,
+      MAX_EMPHASIS_SPANS,
+      MAX_EMPHASIS_TEXT_LENGTH,
+      MAX_EMPHASIS_WORDS,
+      punctuationPrompt,
+      punctuationPromptMultiple,
+      sortEmphases,
+    },
     '@/features/text-to-speech/data/emotion': { emotionSchema, EMOTIONAL_TEXT_MAX_LENGTH },
     '@/lib/emotional-tts': {
       emotionalTtsConfig: () => emotionEnabled ? { url: 'https://emotion.test/generate' } : null,
@@ -168,4 +195,100 @@ test('emotion requests fail before synthesis for unconfigured or unsupported tex
     assert.equal(h.requests.length, 0);
     assert.equal(h.saved.length, 0);
   }
+});
+
+test('multiple emphasis spans apply sequentially and reload from history', async () => {
+  const h = harness('vi', { pitchEnabled: true });
+  const text = 'Hôm nay thời tiết rất đẹp và không khí thật trong lành.';
+  const firstStart = text.indexOf('rất đẹp');
+  const secondStart = text.indexOf('trong lành');
+  const emphases = [
+    { start: secondStart, end: secondStart + 'trong lành'.length, mode: 'gain', gainDb: 2.5 },
+    { start: firstStart, end: firstStart + 'rất đẹp'.length, mode: 'pitch', pitchSemitones: 2 },
+  ];
+  await h.create({ text, emphases });
+  assert.equal(h.requests.length, 3);
+  assert.equal(h.requests[0].url, 'https://viterbox.test/generate');
+  assert.equal(h.requests[1].body.phrase, 'rất đẹp');
+  assert.equal(h.requests[1].body.pitchSemitones, 2);
+  assert.equal(h.requests[2].body.phrase, 'trong lành');
+  assert.equal(h.requests[2].body.gainDb, 2.5);
+  assert.equal(h.requests[2].body.audioBase64, Buffer.from('RIFF-EDITED').toString('base64'));
+  const restored = storedEmphases(h.saved[0].prosodySpec);
+  assert.equal(restored.length, 2);
+  assert.deepEqual(restored[0], { start: firstStart, end: firstStart + 'rất đẹp'.length, mode: 'pitch', pitchSemitones: 2 });
+  assert.deepEqual(restored[1], { start: secondStart, end: secondStart + 'trong lành'.length, mode: 'gain', gainDb: 2.5 });
+});
+
+test('multiple Vietnamese comma emphases insert commas right-to-left and combine with audio emphasis', async () => {
+  const h = harness('vi', { pitchEnabled: true });
+  const text = 'Hôm nay chúng ta bắt đầu hành trình rất thú vị và đầy cảm hứng.';
+  const s1 = text.indexOf('bắt đầu');
+  const s2 = text.indexOf('rất thú vị');
+  const s3 = text.indexOf('đầy cảm hứng');
+  await h.create({
+    text,
+    emphases: [
+      { start: s1, end: s1 + 'bắt đầu'.length, mode: 'punctuation', gainDb: 1.5 },
+      { start: s2, end: s2 + 'rất thú vị'.length, mode: 'punctuation', gainDb: 1.5 },
+      { start: s3, end: s3 + 'đầy cảm hứng'.length, mode: 'pitch', pitchSemitones: 1 },
+    ],
+  });
+  assert.equal(h.requests.length, 2);
+  assert.equal(
+    h.requests[0].body.prompt,
+    'Hôm nay chúng ta, bắt đầu hành trình, rất thú vị và đầy cảm hứng.',
+  );
+  assert.equal(h.requests[1].body.phrase, 'đầy cảm hứng');
+  assert.equal(h.saved[0].text, text);
+  assert.equal(storedEmphases(h.saved[0].prosodySpec).length, 3);
+});
+
+test('overlapping emphasis spans are rejected before synthesis', async () => {
+  const h = harness('vi');
+  const text = 'Hôm nay trời rất đẹp và ấm áp.';
+  await assert.rejects(h.create({
+    text,
+    emphases: [
+      { start: 8, end: 16, mode: 'gain', gainDb: 1.5 },
+      { start: 13, end: 20, mode: 'gain', gainDb: 1.5 },
+    ],
+  }));
+  assert.equal(h.requests.length, 0);
+});
+
+test('emphasis helpers validate, shift on edit, and split text into highlight runs', () => {
+  const text = 'Xin chào thế giới tuyệt vời hôm nay.';
+  const first = validateEmphasisSpan(text, 9, 17, []);
+  assert.equal(first.ok, true);
+  const span1 = { start: first.start, end: first.end, mode: 'gain', gainDb: 1.5 };
+  assert.equal(validateEmphasisSpan(text, 13, 20, [span1]).reason, 'overlap');
+
+  const second = validateEmphasisSpan(text, 18, 28, [span1]);
+  assert.equal(second.ok, true);
+  const span2 = { start: second.start, end: second.end, mode: 'pitch', pitchSemitones: 1 };
+
+  const segments = splitTextByEmphases(text, [span2, span1]);
+  assert.deepEqual(
+    segments.map(s => [s.text, Boolean(s.emphasis)]),
+    [
+      ['Xin chào ', false],
+      ['thế giới', true],
+      [' ', false],
+      ['tuyệt vời', true],
+      [' hôm nay.', false],
+    ],
+  );
+
+  // Inserting text at the beginning shifts both spans without dropping them
+  const shifted = shiftEmphasesForTextChange(text, `Ôi! ${text}`, [span1, span2]);
+  assert.equal(shifted.length, 2);
+  assert.equal(`Ôi! ${text}`.slice(shifted[0].start, shifted[0].end), 'thế giới');
+  assert.equal(`Ôi! ${text}`.slice(shifted[1].start, shifted[1].end), 'tuyệt vời');
+
+  // Editing inside the first span removes only the first span and keeps the second
+  const edited = text.replace('thế giới', 'bạn');
+  const afterInnerEdit = shiftEmphasesForTextChange(text, edited, [span1, span2]);
+  assert.equal(afterInnerEdit.length, 1);
+  assert.equal(edited.slice(afterInnerEdit[0].start, afterInnerEdit[0].end), 'tuyệt vời');
 });

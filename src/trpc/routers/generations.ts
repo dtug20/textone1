@@ -5,7 +5,18 @@ import { env, prosodyPitchEnabled } from "@/lib/env";
 import { uploadAudio } from "@/lib/r2";
 import { detectLanguage } from "@/lib/language-detection";
 import { TEXT_MAX_LENGTH } from "@/features/text-to-speech/data/constants";
-import { emphasisSchema, isWholePhrase, punctuationPrompt, type EmphasisSelection } from "@/features/text-to-speech/data/emphasis";
+import {
+    emphasesSchema,
+    emphasisSchema,
+    isWholePhrase,
+    MAX_EMPHASIS_PHRASE_LENGTH,
+    MAX_EMPHASIS_SPANS,
+    MAX_EMPHASIS_TEXT_LENGTH,
+    MAX_EMPHASIS_WORDS,
+    punctuationPromptMultiple,
+    sortEmphases,
+    type EmphasisSelection,
+} from "@/features/text-to-speech/data/emphasis";
 import { EMOTIONAL_TEXT_MAX_LENGTH, emotionSchema } from "@/features/text-to-speech/data/emotion";
 import { emotionalTtsConfig, generateEmotionalAudio } from "@/lib/emotional-tts";
 import { reserveTtsRequest } from "@/lib/tts-request-quota";
@@ -59,6 +70,7 @@ export const generationsRouter = createTRPCRouter({
                 topK: z.number().min(1).max(10000).default(1000),
                 repetitionPenalty: z.number().min(1).max(2).default(1.2),
                 emphasis: emphasisSchema.nullable().optional(),
+                emphases: emphasesSchema.optional(),
                 emotion: emotionSchema.optional(),
             })
         )
@@ -66,22 +78,40 @@ export const generationsRouter = createTRPCRouter({
             const startedAt = Date.now();
             const emotion = input.emotion ?? "default";
             const emotionConfig = emotion === "default" ? null : emotionalTtsConfig();
-            const emphasis = input.emphasis ?? null;
-            const phrase = emphasis ? input.text.slice(emphasis.start, emphasis.end).trim() : null;
-            if (emphasis && (
-                input.text.length > 300 ||
-                emphasis.end > input.text.length ||
-                emphasis.start >= emphasis.end ||
-                !isWholePhrase(input.text, emphasis.start, emphasis.end) ||
-                !phrase || phrase.length > 100 ||
-                phrase.split(/\s+/).length > 12 ||
-                input.text.split(phrase).length !== 2
-            )) {
-                throw new TRPCError({ code: "BAD_REQUEST", message: "Select one unique phrase in text of at most 300 characters." });
+            const rawEmphases = input.emphases && input.emphases.length > 0
+                ? input.emphases
+                : input.emphasis
+                    ? [input.emphasis]
+                    : [];
+            const emphases = sortEmphases(rawEmphases);
+            if (emphases.length > MAX_EMPHASIS_SPANS || (emphases.length > 0 && input.text.length > MAX_EMPHASIS_TEXT_LENGTH)) {
+                throw new TRPCError({ code: "BAD_REQUEST", message: "Select up to 6 unique phrases in text of at most 300 characters." });
+            }
+            const phrases: string[] = [];
+            for (let i = 0; i < emphases.length; i++) {
+                const item = emphases[i];
+                const prev = i > 0 ? emphases[i - 1] : null;
+                const phrase = input.text.slice(item.start, item.end).trim();
+                if (
+                    item.end > input.text.length ||
+                    item.start >= item.end ||
+                    (prev && item.start < prev.end) ||
+                    !isWholePhrase(input.text, item.start, item.end) ||
+                    !phrase ||
+                    phrase.length > MAX_EMPHASIS_PHRASE_LENGTH ||
+                    phrase.split(/\s+/).length > MAX_EMPHASIS_WORDS ||
+                    input.text.split(phrase).length !== 2
+                ) {
+                    throw new TRPCError({ code: "BAD_REQUEST", message: "Select non-overlapping unique phrases in text of at most 300 characters." });
+                }
+                phrases.push(phrase);
             }
             const detectedLang = detectLanguage(input.text);
-            const punctuatedText = emphasis?.mode === "punctuation"
-                ? punctuationPrompt(input.text, emphasis.start)
+            const punctuationStarts = emphases
+                .filter((item) => item.mode === "punctuation")
+                .map((item) => item.start);
+            const punctuatedText = punctuationStarts.length > 0
+                ? punctuationPromptMultiple(input.text, punctuationStarts)
                 : null;
             const speechText = punctuatedText ?? input.text;
             if (emotion !== "default") {
@@ -92,13 +122,13 @@ export const generationsRouter = createTRPCRouter({
                     throw new TRPCError({ code: "BAD_REQUEST", message: `Cảm xúc hỗ trợ văn bản tiếng Việt tối đa ${EMOTIONAL_TEXT_MAX_LENGTH} ký tự.` });
                 }
             }
-            if (emphasis?.mode === "punctuation" && (detectedLang !== "vi" || !punctuatedText)) {
+            if (punctuationStarts.length > 0 && (detectedLang !== "vi" || !punctuatedText)) {
                 throw new TRPCError({ code: "BAD_REQUEST", message: "Comma emphasis needs a Vietnamese phrase after a word boundary." });
             }
-            if (emphasis?.mode === "gain" && (!env.PROSODY_API_URL || !env.PROSODY_API_KEY)) {
+            if (emphases.some((item) => item.mode === "gain") && (!env.PROSODY_API_URL || !env.PROSODY_API_KEY)) {
                 throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Voice emphasis is not configured on this server." });
             }
-            if (emphasis?.mode === "pitch" && !prosodyPitchEnabled) {
+            if (emphases.some((item) => item.mode === "pitch") && !prosodyPitchEnabled) {
                 throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Chỉnh cao độ chưa được bật trên máy chủ này." });
             }
             const voice = await prisma.voice.findUnique({
@@ -147,20 +177,38 @@ export const generationsRouter = createTRPCRouter({
                     : await callChatterbox(speechText, voice.r2ObjectKey, input);
 
             const prosodyAt = Date.now();
-            const rawBuffer = Buffer.from(audioBuffer);
-            const adjusted = emphasis && emphasis.mode !== "punctuation" && phrase
-                ? await applyEmphasis(rawBuffer, input.text, phrase, detectedLang, emphasis)
-                : null;
-            const buffer = adjusted?.audio ?? rawBuffer;
-            const savedEmphasis = emphasis?.mode === "punctuation" ? {
-                ...emphasis, promptMethod: "comma-before-phrase",
-            } : emphasis && adjusted ? {
-                ...emphasis,
-                alignedStart: adjusted.alignedStart,
-                alignedEnd: adjusted.alignedEnd,
-                ...adjusted.details,
-                alignmentModel: adjusted.alignmentModel,
-            } : null;
+            let currentBuffer = Buffer.from(audioBuffer);
+            type SavedEmphasis = EmphasisSelection & {
+                promptMethod?: "comma-before-phrase";
+                alignedStart?: number;
+                alignedEnd?: number;
+                appliedGainDb?: number;
+                alignmentModel?: string;
+            };
+            const savedEmphases: SavedEmphasis[] = [];
+            let lastAdjustedTiming: Awaited<ReturnType<typeof applyEmphasis>>["timingMs"] | undefined;
+            let didAudioProsody = false;
+
+            for (let i = 0; i < emphases.length; i++) {
+                const item = emphases[i];
+                if (item.mode === "punctuation") {
+                    savedEmphases.push({ ...item, promptMethod: "comma-before-phrase" });
+                    continue;
+                }
+                const adjusted = await applyEmphasis(currentBuffer, input.text, phrases[i], detectedLang, item);
+                currentBuffer = adjusted.audio;
+                didAudioProsody = true;
+                lastAdjustedTiming = adjusted.timingMs;
+                savedEmphases.push({
+                    ...item,
+                    alignedStart: adjusted.alignedStart,
+                    alignedEnd: adjusted.alignedEnd,
+                    ...adjusted.details,
+                    alignmentModel: adjusted.alignmentModel,
+                });
+            }
+            const buffer = currentBuffer;
+            const savedEmphasis = savedEmphases[0] ?? null;
             const storageAt = Date.now();
             let generationId: string | null = null;
             let r2ObjectKey: string | null = null;
@@ -179,9 +227,10 @@ export const generationsRouter = createTRPCRouter({
                         topP: input.topP,
                         topK: input.topK,
                         repetitionPenalty: input.repetitionPenalty,
-                        prosodySpec: savedEmphasis || emotion !== "default" ? {
+                        prosodySpec: savedEmphases.length > 0 || emotion !== "default" ? {
                             version: 1,
                             ...(savedEmphasis && { emphasis: savedEmphasis }),
+                            ...(savedEmphases.length > 0 && { emphases: savedEmphases }),
                             ...(emotion !== "default" && { emotion }),
                         } : undefined,
                     },
@@ -230,13 +279,13 @@ export const generationsRouter = createTRPCRouter({
                 console.info("[tts-timing]", JSON.stringify({
                     engine,
                     emotion,
-                    emphasis: emphasis?.mode ?? "none",
+                    emphasis: emphases.length ? emphases.map((item) => item.mode).join(",") : "none",
                     textChars: input.text.length,
                     audioBytes: buffer.length,
                     setupMs: synthesisAt - startedAt,
                     ttsMs: prosodyAt - synthesisAt,
-                    prosodyMs: adjusted ? storageAt - prosodyAt : 0,
-                    prosodyStagesMs: adjusted?.timingMs,
+                    prosodyMs: didAudioProsody ? storageAt - prosodyAt : 0,
+                    prosodyStagesMs: lastAdjustedTiming,
                     databaseMs: completedAt - storageAt - uploadMs,
                     uploadMs,
                     totalMs: completedAt - startedAt,

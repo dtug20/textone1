@@ -9,7 +9,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useAppForm } from "@/hooks/use-app-form";
 import { useTRPC } from "@/trpc/client";
 import { useI18n } from "@/i18n/client";
-import { emphasisSchema } from "../data/emphasis";
+import { emphasesSchema } from "../data/emphasis";
 import { emotionSchema } from "../data/emotion";
 
 export const ttsFormSchema = z.object({
@@ -19,7 +19,7 @@ export const ttsFormSchema = z.object({
     topP: z.number(),
     topK: z.number(),
     repetitionPenalty: z.number(),
-    emphasis: emphasisSchema.nullable(),
+    emphases: emphasesSchema,
     emotion: emotionSchema,
 });
 
@@ -32,7 +32,7 @@ export const defaultTTSValues: TTSFormValues = {
     topP: 0.95,
     topK: 1000,
     repetitionPenalty: 1.2,
-    emphasis: null,
+    emphases: [],
     emotion: "default",
 };
 
@@ -64,11 +64,13 @@ export function TextToSpeechForm({
             try {
                 const text = value.text.trim();
                 const leftTrimmed = value.text.length - value.text.trimStart().length;
-                const emphasis = value.emphasis ? {
-                    ...value.emphasis,
-                    start: value.emphasis.start - leftTrimmed,
-                    end: value.emphasis.end - leftTrimmed,
-                } : null;
+                const emphases = value.emphases
+                    .map((item) => ({
+                        ...item,
+                        start: item.start - leftTrimmed,
+                        end: item.end - leftTrimmed,
+                    }))
+                    .filter((item) => item.start >= 0 && item.end <= text.length && item.end > item.start);
                 const data = await createMutation.mutateAsync({
                     text,
                     voiceId: value.voiceId,
@@ -76,7 +78,7 @@ export function TextToSpeechForm({
                     topP: value.topP,
                     topK: value.topK,
                     repetitionPenalty: value.repetitionPenalty,
-                    emphasis,
+                    emphases,
                     emotion: value.emotion,
                 });
 
