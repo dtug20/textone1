@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import {
     Bookmark,
     BookmarkCheck,
@@ -39,6 +39,8 @@ import type { AppRouter } from "@/trpc/routers/_app";
 import { useAudioPlayback } from "@/hooks/use-audio-playback";
 import { useTRPC } from "@/trpc/client";
 import { useI18n } from "@/i18n/client";
+import type { Locale } from "@/i18n/config";
+import { regionLabel } from "@/i18n/regions";
 import { cn } from "@/lib/utils";
 
 type RouterOutputs = inferRouterOutputs<AppRouter>;
@@ -54,31 +56,25 @@ interface VoiceCardProps {
     mode: VoiceCardMode;
 };
 
-function parseLanguage(locale: string, regionName: Intl.DisplayNames) {
-    const [, country] = locale.split("-");
-    if (!country) return { flag: "", region: locale };
+function parseLanguage(language: string, locale: Locale) {
+    const [, country] = language.split("-");
+    if (!country) return { flag: "", region: language };
 
     const flag = [...country.toUpperCase()]
         .map((c) => String.fromCodePoint(0x1f1e6 + c.charCodeAt(0) - 65))
         .join("");
 
-    const region = regionName.of(country) ?? country;
-
-    return { flag, region };
+    return { flag, region: regionLabel(locale, country) };
 };
 
 export function VoiceCard({
     voice,
     mode,
 }: VoiceCardProps) {
-    const { t, intlLocale } = useI18n();
+    const { t, locale } = useI18n();
     const [showDeleteDialog, setShowDeleteDialog] = useState(false);
     const [showPublicDialog, setShowPublicDialog] = useState(false);
-    const regionName = useMemo(
-        () => new Intl.DisplayNames([intlLocale], { type: 'region' }),
-        [intlLocale],
-    );
-    const { flag, region } = parseLanguage(voice.language, regionName);
+    const { flag, region } = parseLanguage(voice.language, locale);
 
     const canManage = "canManage" in voice && voice.canManage;
     const isSaved = mode === "saved" || ("isSaved" in voice && voice.isSaved);
