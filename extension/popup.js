@@ -1,11 +1,14 @@
-import { pipelinePermission } from './sessions/pipeline-endpoint.js';
+import { PUBLIC_PIPELINE_WS, pipelinePermission } from './sessions/pipeline-endpoint.js';
+const DEFAULT_SERVER = 'https://textone.id.vn';
 const $ = (id) => document.getElementById(id);
 const saved = await chrome.storage.session.get(['server', 'token', 'volume', 'cloneVoice', 'state', 'pipelineUrl']);
 // Session storage is wiped when the extension reloads; keep the short-lived
 // session code until it expires so a reload does not require pasting it again.
 const { savedSession } = await chrome.storage.local.get('savedSession');
 if (!saved.token && savedSession?.token && savedSession.expires > Date.now()) Object.assign(saved, { server: saved.server || savedSession.server, token: savedSession.token, pipelineUrl: saved.pipelineUrl || savedSession.pipelineUrl, cloneVoice: saved.cloneVoice ?? savedSession.cloneVoice });
-const server = saved.server || 'https://textone.id.vn';
+const server = saved.server?.startsWith('https://') || (saved.token && saved.server?.startsWith('http://localhost:'))
+  ? saved.server
+  : DEFAULT_SERVER;
 if (saved.token) $('token').value = saved.token;
 if ($('clone-voice')) $('clone-voice').checked = Boolean(saved.cloneVoice);
 const tokenExpiry = (token) => {
@@ -13,7 +16,7 @@ const tokenExpiry = (token) => {
 };
 function renderLog(list = []) {
   $('debug-log').textContent = list.length
-    ? list.slice(-80).map(entry => { const { at, event, ...data } = entry; return `${at.slice(11, 23)} ${event} ${JSON.stringify(data)}`; }).join('\n')
+    ? list.slice(-80).map(entry => { const { at = '', event = '', ...data } = entry || {}; return `${String(at).slice(11, 23)} ${event} ${JSON.stringify(data)}`; }).join('\n')
     : 'Chưa có nhật ký.';
 }
 renderLog((await chrome.storage.local.get('debugLog')).debugLog);
@@ -101,9 +104,15 @@ $('start').onclick = async () => {
     // is deliberately not exposed as a user-selectable processing mode.
     const pipelineUrl = saved.pipelineUrl || '';
     const cloneVoice = Boolean($('clone-voice')?.checked);
-    const pipelineOrigins = ['http://192.168.1.198/*', 'http://localhost/*', 'https://*.modal.run/*', ...(pipelineUrl ? [pipelinePermission(pipelineUrl)] : [])];
-    const granted = await chrome.permissions.request({ origins: [`${server}/*`, ...pipelineOrigins] });
-    if (!granted) throw new Error('Chưa cấp quyền kết nối máy chủ.');
+    const requiredOrigins = [...new Set([
+      `${server}/*`,
+      pipelinePermission(pipelineUrl || PUBLIC_PIPELINE_WS),
+    ])];
+    const hasAccess = await chrome.permissions.contains({ origins: requiredOrigins });
+    if (!hasAccess) {
+      const granted = await chrome.permissions.request({ origins: requiredOrigins });
+      if (!granted) throw new Error('Chưa cấp quyền kết nối máy chủ.');
+    }
     await chrome.storage.session.set({ server, token, pipelineUrl, cloneVoice });
     const expires = tokenExpiry(token);
     if (expires > Date.now()) await chrome.storage.local.set({ savedSession: { server, token, pipelineUrl, volume: Number($('volume').value), cloneVoice, expires } });

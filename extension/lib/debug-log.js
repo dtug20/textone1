@@ -12,13 +12,19 @@ export function debugLog(event, data = {}) {
   const entry = { at: new Date().toISOString(), event, ...data };
   console.info('[TexTone]', event, data);
   chain = chain.then(async () => {
-    const { debugLog: list = [] } = await chrome.storage.local.get('debugLog');
+    const stored = await chrome.storage.local.get(['debugLog', 'devBridgeEnabled']);
+    const list = Array.isArray(stored.debugLog) ? stored.debugLog : [];
     list.push(entry);
     await chrome.storage.local.set({ debugLog: list.slice(-LIMIT) });
+    // Only forward to local dev bridge when explicitly opted in by a developer.
+    if (isDevInstall() && stored.devBridgeEnabled === true) {
+      void fetch(`${DEV_SINK}/log`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(entry),
+      }).catch(() => {});
+    }
   }).catch(() => {});
-  if (isDevInstall()) {
-    void fetch(`${DEV_SINK}/log`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(entry) }).catch(() => {});
-  }
   return chain;
 }
 

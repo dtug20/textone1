@@ -1,4 +1,4 @@
-import { pipelineEndpoint } from './pipeline-endpoint.js';
+import { resolvePipelineEndpoint } from './pipeline-endpoint.js';
 import { encodeWav } from '../audio/audio.js';
 export class PipelineSession {
   constructor(config) {
@@ -19,26 +19,12 @@ export class PipelineSession {
     const config = await response.json().catch(() => ({}));
     if (!this.alive) throw new Error('Phiên đã dừng.');
     if (response.status === 401) throw new Error(config.error || 'Phiên đã hết hạn hoặc bị thay thế.');
-    let selectedEndpoint = this.pipelineUrl || config.endpoint || '';
-    if (!this.pipelineUrl) {
-      const candidates = [
-        { health: 'http://192.168.1.198:18802/health', ws: 'ws://192.168.1.198:18802/stream', timeout: 1200 },
-        { health: 'http://localhost:18802/health', ws: 'ws://localhost:18802/stream', timeout: 1000 },
-        { health: 'https://dtug20--textone-pipeline-serve.modal.run/health', ws: 'wss://dtug20--textone-pipeline-serve.modal.run/stream', timeout: 5000 },
-      ];
-      for (const candidate of candidates) {
-        const discovery = new AbortController();
-        const timer = setTimeout(() => discovery.abort(), candidate.timeout);
-        try {
-          const local = await fetch(candidate.health, { signal: discovery.signal, cache: 'no-store' });
-          if (local.ok) { selectedEndpoint = candidate.ws; break; }
-        } catch { /* Try next candidate. */ }
-        finally { clearTimeout(timer); }
-      }
-    }
-    if (!selectedEndpoint && !response.ok) throw new Error(config.error || 'Pipeline chưa sẵn sàng.');
-    const endpoint = pipelineEndpoint(selectedEndpoint);
-    this.debug('tab:connecting', { endpoint, status: response.status });
+    const endpoint = await resolvePipelineEndpoint({
+      serverEndpoint: config.endpoint || '',
+      overrideUrl: this.pipelineUrl || '',
+      debug: (event, data) => this.debug(event, data),
+    });
+    this.debug('tab:connecting', { endpoint: String(endpoint), status: response.status });
     this.stream = await navigator.mediaDevices.getUserMedia({ audio: { mandatory: { chromeMediaSource: 'tab', chromeMediaSourceId: this.streamId } }, video: false });
     if (!this.alive) { this.stream.getTracks().forEach(t => t.stop()); return; }
     this.context = new AudioContext({ sampleRate: 16000 });

@@ -1,4 +1,4 @@
-import { pipelineEndpoint } from './pipeline-endpoint.js';
+import { resolvePipelineEndpoint } from './pipeline-endpoint.js';
 import { encodeWav } from '../audio/audio.js';
 
 export class AheadSession {
@@ -35,32 +35,18 @@ export class AheadSession {
     const config = await response.json().catch(() => ({}));
     this.debug('ahead:pipeline-config', { status: response.status, endpoint: config.endpoint || '', error: config.error || '', code: config.code || '' });
     if (response.status === 401) throw new Error(config.error || 'Phiên đã hết hạn hoặc bị thay thế.');
-    let selectedEndpoint = this.pipelineUrl || config.endpoint || '';
-    if (!this.pipelineUrl) {
-      const candidates = [
-        { health: 'http://192.168.1.198:18802/health', ws: 'ws://192.168.1.198:18802/stream', timeout: 1800 },
-        { health: 'http://localhost:18802/health', ws: 'ws://localhost:18802/stream', timeout: 1200 },
-        { health: 'https://dtug20--textone-pipeline-serve.modal.run/health', ws: 'wss://dtug20--textone-pipeline-serve.modal.run/stream', timeout: 5000 },
-      ];
-      for (const candidate of candidates) {
-        const discovery = new AbortController();
-        const timer = setTimeout(() => discovery.abort(), candidate.timeout);
-        const probed = performance.now();
-        try {
-          const local = await fetch(candidate.health, { signal: discovery.signal, cache: 'no-store' });
-          this.debug('ahead:lan-probe', { url: candidate.health, status: local.status, ms: Math.round(performance.now() - probed) });
-          if (local.ok) {
-            selectedEndpoint = candidate.ws;
-            break;
-          }
-        } catch (error) {
-          this.debug('ahead:lan-probe', { url: candidate.health, error: String(error?.message || error), ms: Math.round(performance.now() - probed) });
-        } finally { clearTimeout(timer); }
-      }
+    let endpoint;
+    try {
+      endpoint = await resolvePipelineEndpoint({
+        serverEndpoint: config.endpoint || '',
+        overrideUrl: this.pipelineUrl || '',
+        debug: (event, data) => this.debug(event, data),
+      });
+    } catch (error) {
+      this.debug('ahead:endpoint-invalid', { endpoint: this.pipelineUrl || config.endpoint || '', error: error.message });
+      throw error;
     }
-    if (!selectedEndpoint && !response.ok) throw new Error(config.error || `Pipeline chưa sẵn sàng (HTTP ${response.status}).`);
-    try { this.endpoint = pipelineEndpoint(selectedEndpoint); }
-    catch (error) { this.debug('ahead:endpoint-invalid', { endpoint: selectedEndpoint, error: error.message }); throw error; }
+    this.endpoint = endpoint;
     // Captions are released after upload; keep a copy to resume after a drop.
     this.captionCopy = [...(this.captions || [])];
     await this.connect(this.position);

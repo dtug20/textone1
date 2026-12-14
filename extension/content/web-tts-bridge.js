@@ -1,25 +1,29 @@
-// Runs in ISOLATED world on https://textone.id.vn/* and http://localhost/*
+// Runs in ISOLATED world on https://textone.id.vn/* and https://www.textone.id.vn/*
+// Automatically syncs newly generated realtime session codes from /realtime into the extension.
 (() => {
-  window.addEventListener('message', (event) => {
-    if (event.source !== window || event.data?.source !== 'textone-web-main') return;
-    const { id, action, payload, url, generationId } = event.data;
-    const type = action === 'lan-tts' ? 'web-lan-tts' : action === 'fetch-audio' ? 'web-fetch-audio' : '';
-    if (!type) return;
-    chrome.runtime.sendMessage({ target: 'background', type, payload, url, generationId })
-      .then((response) => {
-        window.postMessage({ source: 'textone-web-bridge-reply', id, response: response || { ok: false } }, location.origin);
-      })
-      .catch((error) => {
-        window.postMessage({ source: 'textone-web-bridge-reply', id, response: { ok: false, error: error?.message || 'Extension error' } }, location.origin);
-      });
-  });
+  const TOKEN_SELECTOR = [
+    'input[aria-label="Mã phiên"]',
+    'input[aria-label="Session code"]',
+    'textarea[aria-label="Mã phiên"]',
+    'textarea[aria-label="Session code"]',
+  ].join(', ');
 
-  // Automatically sync newly minted realtime session codes from /realtime into the extension
   let lastSyncedToken = '';
+  let observer = null;
+
+  const stop = () => {
+    observer?.disconnect();
+    observer = null;
+  };
+
   const checkRealtimeToken = () => {
+    if (!chrome.runtime?.id) {
+      stop();
+      return;
+    }
     if (!location.pathname.startsWith('/realtime')) return;
-    const textarea = document.querySelector('textarea[aria-label="Mã phiên"]');
-    const token = textarea?.value?.trim() || '';
+    const field = document.querySelector(TOKEN_SELECTOR);
+    const token = field?.value?.trim() || '';
     if (!token || token === lastSyncedToken || !token.includes('.')) return;
     lastSyncedToken = token;
     chrome.runtime.sendMessage({
@@ -27,12 +31,18 @@
       type: 'sync-session-token',
       server: location.origin,
       token,
-    }).catch(() => { });
+    }).catch(() => {
+      if (!chrome.runtime?.id) stop();
+    });
   };
-  if (typeof MutationObserver === 'function') {
-    const observer = new MutationObserver(checkRealtimeToken);
+
+  if (typeof MutationObserver === 'function' && document.documentElement) {
+    observer = new MutationObserver(checkRealtimeToken);
     observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true });
   }
-  window.addEventListener('DOMContentLoaded', checkRealtimeToken);
+  if (document.readyState === 'loading') {
+    window.addEventListener('DOMContentLoaded', checkRealtimeToken, { once: true });
+  } else {
+    checkRealtimeToken();
+  }
 })();
-
