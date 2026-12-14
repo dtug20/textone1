@@ -14,7 +14,8 @@
     "check": "npm run lint -- --max-warnings=0 && npm run test && npm run typecheck",
     "check:production": "node scripts/ops/check-production.mjs",
     "vercel-build": "node scripts/ops/check-production.mjs --vercel && npm run check && npm run build && node scripts/ops/deploy-migrations.mjs",
-    "db:deploy": "node scripts/ops/db-deploy.mjs"
+    "db:deploy": "node scripts/ops/db-deploy.mjs",
+    "extension:pack": "node scripts/ops/package-extension.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.997.0",

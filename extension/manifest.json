@@ -1,9 +1,17 @@
 {
   "manifest_version": 3,
   "name": "TexTone",
-  "version": "0.9.5",
+  "short_name": "TexTone",
+  "version": "1.0.0",
   "minimum_chrome_version": "116",
-  "description": "Ghép phụ đề tiếng Anh thành câu, dịch và phát thuyết minh đồng bộ theo timestamp YouTube.",
+  "homepage_url": "https://textone.id.vn",
+  "description": "Dịch và phát thuyết minh Anh–Việt đồng bộ theo timestamp của video YouTube và trang web.",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
   "permissions": [
     "activeTab",
     "tabCapture",
@@ -15,14 +23,11 @@
     "https://www.youtube.com/*",
     "https://m.youtube.com/*",
     "https://textone.id.vn/*",
-    "https://media.textone.id.vn/*",
-    "http://192.168.1.198/*",
-    "http://localhost/*"
+    "https://www.textone.id.vn/*",
+    "https://dtug20--textone-pipeline-serve.modal.run/*"
   ],
   "optional_host_permissions": [
-    "https://*/*",
-    "http://localhost/*",
-    "http://192.168.1.198/*"
+    "https://*/*"
   ],
   "background": {
     "service_worker": "background.js",
@@ -36,20 +41,18 @@
       "world": "MAIN"
     },
     {
-      "matches": ["https://textone.id.vn/*", "http://localhost/*"],
+      "matches": ["https://textone.id.vn/*", "https://www.textone.id.vn/*"],
       "js": ["content/web-tts-bridge.js"],
-      "run_at": "document_start"
-    },
-    {
-      "matches": ["https://textone.id.vn/*"],
-      "js": ["content/web-tts-main.js"],
-      "run_at": "document_start",
-      "world": "MAIN"
+      "run_at": "document_idle"
     }
   ],
   "action": {
     "default_popup": "popup.html",
-    "default_title": "TexTone — Chép lời và thuyết minh"
-  },
-  "short_name": "TexTone"
+    "default_title": "TexTone — Chép lời và thuyết minh",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png"
+    }
+  }
 }

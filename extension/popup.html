@@ -1,11 +1,84 @@
 <!doctype html>
-<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TexTone · Thuyết minh video</title><link rel="stylesheet" href="popup.css"></head>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>TexTone</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
 <body>
-<header><div class="brand"><span class="logo" aria-hidden="true">T</span><div><h1>TexTone <small>0.9.5</small></h1><p>Thuyết minh đồng bộ theo video</p></div></div><span id="badge" class="badge">Sẵn sàng</span></header>
-<section class="connection"><div class="section-heading"><h2>Kết nối phiên dịch</h2><a id="setup" href="https://textone.id.vn/realtime" target="_blank" rel="noreferrer">Tạo phiên ↗</a></div><label for="token">Mã phiên</label><input id="token" type="password" autocomplete="off" placeholder="Dán mã từ trang Realtime"><p id="session-info" class="hint">Chọn ngôn ngữ và giọng đọc trên web, sau đó dán mã vào đây.</p></section>
-<section class="controls"><div class="volume-label"><label for="volume">Âm thanh gốc</label><output id="volume-value" for="volume">20%</output></div><input id="volume" type="range" min="0" max="1" step="0.05" value="0.2"><div class="clone-box"><label class="clone-option" for="clone-voice"><input id="clone-voice" type="checkbox"><span>Clone giọng người nói trong video</span></label><p id="clone-hint" class="hint clone-advisory"><strong>Khuyến cáo:</strong> Chỉ nên bật với <strong>video độc thoại 1 người</strong> nói rõ tiếng (ít nhạc nền) để giọng dịch giữ ổn định theo đúng tông giọng của diễn giả.</p></div><div class="actions"><button id="start" class="primary">Bắt đầu thuyết minh</button><button id="stop" class="secondary" disabled>Dừng</button></div><p class="hint">Mỗi câu phụ đề được dịch đủ nghĩa và phát xong trước khi câu nói tiếp theo bắt đầu. Video chạy khi câu đầu đã có giọng, không chờ cả một đoạn dài.</p></section>
-<section class="activity" aria-label="Tiến độ"><div class="status-line"><span id="indicator" class="indicator"></span><p id="status" role="status" aria-live="polite">Sẵn sàng kết nối</p></div><p id="error" role="alert" hidden></p><div class="stats"><div><strong id="processed">0</strong><span>Đoạn đã dịch</span></div><div><strong id="spoken">0</strong><span>Đã phát</span></div><div><strong id="latency">—</strong><span>Độ trễ xử lý</span></div></div><details><summary>Chi tiết xử lý</summary><p id="diagnostics" class="hint">Chưa có dữ liệu.</p></details></section>
-<section class="results"><div class="section-heading"><h2>Bản dịch gần nhất</h2><button id="export" class="text-button" disabled>Tải văn bản</button></div><p id="translation" class="translation">Bản dịch sẽ xuất hiện tại đây khi video có lời nói.</p><details><summary>Lời nói gốc</summary><p id="transcript" class="transcript">Chưa có lời nói được nhận dạng.</p></details></section>
-<section class="debug"><details><summary>Nhật ký gỡ lỗi</summary><div class="actions"><button id="copy-log" class="secondary">Sao chép nhật ký</button><button id="clear-log" class="secondary">Xóa</button></div><pre id="debug-log" class="debug-log">Chưa có nhật ký.</pre></details></section>
-<footer><span>Âm thanh xử lý trên máy chủ</span></footer>
-<script type="module" src="popup.js"></script></body></html>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">
+        <svg viewBox="0 0 67 41" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M45.0353 4.66312C45.8331 3.77669 46.7195 3.04539 47.6281 2.46921C49.2236 1.47198 50.9079 0.940125 52.6364 0.940125V15.411C51.3732 11.0232 48.6475 7.25591 45.0353 4.66312ZM66.5533 40.9401H15.2957C6.87461 40.9401 0.0712891 34.1146 0.0712891 25.7157C0.0712891 17.6714 6.3206 11.0675 14.232 10.5135V0.940125C16.0048 0.940125 17.7555 1.44982 19.3954 2.46921C20.304 3.02323 21.1904 3.75453 21.9882 4.59663C25.2458 2.31409 29.1904 0.984446 33.4674 0.984446C33.4674 10.2254 30.1433 20.9734 19.3289 20.9955H33.3566C32.9577 19.2005 31.3178 17.8709 29.3677 17.8487H37.5228C35.5727 17.8487 33.9328 19.2005 33.5339 21.0177H46.6087C49.2236 21.0177 51.8164 21.5274 54.2541 22.5468C56.6696 23.544 58.8857 25.0288 60.725 26.8681C62.5865 28.7296 64.0491 30.9235 65.0464 33.339C66.0436 35.7324 66.5533 38.3252 66.5533 40.9401ZM22.8525 10.7795C23.1849 11.6437 24.0713 12.6188 25.3123 13.3279C26.5533 14.0371 27.8386 14.3252 28.7472 14.1922C28.4148 13.3279 27.5284 12.3529 26.2874 11.6437C25.0464 10.9346 23.761 10.6465 22.8525 10.7795ZM41.5117 13.3279C40.2707 14.0371 38.9854 14.3252 38.0768 14.1922C38.4092 13.3279 39.2957 12.3529 40.5367 11.6437C41.7777 10.9346 43.063 10.6465 43.9716 10.7795C43.6613 11.6437 42.7527 12.6188 41.5117 13.3279Z" fill="currentColor"/>
+        </svg>
+      </span>
+      <h1>TexTone</h1>
+    </div>
+    <span id="badge" class="badge">
+      <span id="indicator" class="indicator" aria-hidden="true"></span>
+      <span id="badge-text">Sẵn sàng</span>
+    </span>
+  </header>
+
+  <main class="container">
+    <section class="card">
+      <div class="block block-dashed">
+        <div class="field-header">
+          <label for="token">Mã phiên</label>
+          <a id="setup" href="https://textone.id.vn/realtime" target="_blank" rel="noreferrer">Tạo phiên ↗</a>
+        </div>
+        <input id="token" type="password" autocomplete="off" placeholder="Dán mã phiên từ textone.id.vn/realtime">
+        <p id="session-info" class="hint" hidden></p>
+      </div>
+
+      <div class="block block-dashed">
+        <div class="field-header">
+          <label for="volume">Âm thanh gốc</label>
+          <output id="volume-value" for="volume">20%</output>
+        </div>
+        <input id="volume" type="range" min="0" max="1" step="0.05" value="0.2">
+      </div>
+
+      <div class="block block-dashed">
+        <label class="switch-row" for="clone-voice">
+          <span class="switch-copy">
+            <span class="switch-title">Dùng giọng của người đang nói</span>
+            <span class="switch-hint">Hợp với video một người nói rõ. Tắt nếu nhiều người hoặc nhiều tạp âm.</span>
+          </span>
+          <span class="switch">
+            <input id="clone-voice" type="checkbox">
+            <span class="switch-track" aria-hidden="true"></span>
+          </span>
+        </label>
+      </div>
+
+      <div class="block">
+        <div class="actions">
+          <button id="start" class="btn btn-primary" type="button">Bắt đầu</button>
+          <button id="stop" class="btn btn-outline" type="button" disabled>Dừng</button>
+        </div>
+        <p id="status" class="status-line" role="status" aria-live="polite" hidden></p>
+        <p id="error" class="alert" role="alert" hidden></p>
+      </div>
+    </section>
+
+    <section id="results-card" class="card" hidden>
+      <div class="card-header">
+        <h2>Bản dịch</h2>
+        <div class="card-meta">
+          <span id="voice-tag" class="pill" hidden></span>
+          <button id="export" class="btn-link" type="button" disabled>Tải .txt</button>
+        </div>
+      </div>
+      <div class="block">
+        <p id="translation" class="translation"></p>
+        <p id="transcript" class="transcript" hidden></p>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

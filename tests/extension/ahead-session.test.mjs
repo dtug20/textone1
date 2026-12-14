@@ -98,3 +98,34 @@ test('cloneVoice flag is sent in handshake and can be toggled live during a sess
     assert.deepEqual(sockets[0].sent.at(-1), { type: 'clone-voice', enabled: true });
   } finally { globalThis.WebSocket = saved; }
 });
+
+test('pre-captured voiceSample is uploaded immediately on ready before captions', async () => {
+  const sockets = [];
+  const saved = globalThis.WebSocket;
+  globalThis.WebSocket = class { constructor(url) { this.url = url; this.readyState = 1; this.sent = []; sockets.push(this); } send(value) { this.sent.push(JSON.parse(value)); } close() {} };
+  try {
+    const captions = [{ start: 0, duration: 2, text: 'a', translatedText: 'b' }];
+    const session = new AheadSession({
+      input: 'captions',
+      captions,
+      token: 't',
+      duration: 60,
+      position: 0,
+      cloneVoice: true,
+      voiceSample: 'UklGRg==',
+    });
+    session.publish = () => {};
+    session.endpoint = 'wss://dtug20--textone-pipeline-serve.modal.run/stream';
+    session.captionCopy = [...captions];
+    const ready = session.connect(0);
+    sockets[0].onopen();
+    sockets[0].onmessage({ data: JSON.stringify({ type: 'ready', protocol: 2 }) });
+    await ready;
+    assert.deepEqual(
+      sockets[0].sent.map(m => m.type ?? 'hello'),
+      ['hello', 'voice-sample', 'captions', 'captions-end', 'position'],
+    );
+    assert.equal(sockets[0].sent[1].audio, 'UklGRg==');
+    assert.equal(session.voiceSampled, true);
+  } finally { globalThis.WebSocket = saved; }
+});

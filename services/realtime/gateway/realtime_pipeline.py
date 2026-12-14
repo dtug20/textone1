@@ -133,7 +133,15 @@ def serve():
         phrase_lock = threading.Lock()
         phrase = {'generation': 0, 'audio': b'', 'start': None, 'context': ''}
         speaker_lock = threading.Lock()
-        speaker_profile = {'f0_samples': [], 'f0_hz': None, 'gender': None, 'sampling': False}
+        speaker_ready = threading.Event()
+        speaker_profile = {
+            'f0_samples': [],
+            'f0_hz': None,
+            'gender': None,
+            'sampling': False,
+            'pcm_buffer': bytearray(),
+            'reference_wav_b64': None,
+        }
 
         def estimate_pcm_f0(pcm_bytes, sample_rate=16000):
             clipped = pcm_bytes[:min(len(pcm_bytes), sample_rate * 2 * 4)]
@@ -181,17 +189,26 @@ def serve():
 
         def update_speaker_pcm(pcm_bytes, sample_rate=16000):
             f0 = estimate_pcm_f0(pcm_bytes, sample_rate)
-            if f0 is None:
-                return
             with speaker_lock:
-                samples_list = speaker_profile['f0_samples']
-                samples_list.append(f0)
-                if len(samples_list) > 12:
-                    del samples_list[:-12]
-                ordered = sorted(samples_list)
-                median_f0 = round(ordered[len(ordered) // 2], 1)
-                speaker_profile['f0_hz'] = median_f0
-                speaker_profile['gender'] = 'male' if median_f0 < 165.0 else 'female'
+                if f0 is not None:
+                    samples_list = speaker_profile['f0_samples']
+                    samples_list.append(f0)
+                    if len(samples_list) > 12:
+                        del samples_list[:-12]
+                    ordered = sorted(samples_list)
+                    median_f0 = round(ordered[len(ordered) // 2], 1)
+                    speaker_profile['f0_hz'] = median_f0
+                    speaker_profile['gender'] = 'male' if median_f0 < 165.0 else 'female'
+                # Accumulate up to 5.5s of 16 kHz mono PCM for true neural zero-shot voice cloning.
+                if sample_rate == 16000 and len(pcm_bytes) >= 3200 and len(speaker_profile['pcm_buffer']) < 16000 * 2 * 5.5:
+                    take = min(len(pcm_bytes), int(16000 * 2 * 5.5) - len(speaker_profile['pcm_buffer']))
+                    take -= take % 2
+                    if take > 0:
+                        speaker_profile['pcm_buffer'].extend(pcm_bytes[:take])
+                        # Expose reference WAV once we have >= 1.5s of speech, and upgrade up to ~5s.
+                        if len(speaker_profile['pcm_buffer']) >= 16000 * 2 * 1.5:
+                            speaker_profile['reference_wav_b64'] = base64.b64encode(wav(bytes(speaker_profile['pcm_buffer']))).decode('ascii')
+                            speaker_ready.set()
 
         def update_speaker_wav(wav_bytes):
             try:
@@ -200,7 +217,7 @@ def serve():
                     ch = handle.getnchannels()
                     sw = handle.getsampwidth()
                     raw_frames = handle.readframes(handle.getnframes())
-                if sw != 2 or sr < 8000:
+                if sw != 2 or sr < 8000 or len(raw_frames) < sr:
                     return
                 if ch > 1:
                     raw_samples = array.array('h')
@@ -208,6 +225,15 @@ def serve():
                     mono = array.array('h', (raw_samples[i] for i in range(0, len(raw_samples), ch)))
                     raw_frames = mono.tobytes()
                 update_speaker_pcm(raw_frames, sr)
+                # Store the cleaned mono WAV directly so neural cloning starts immediately even for 16-48 kHz samples.
+                with speaker_lock:
+                    if speaker_profile['reference_wav_b64'] is None:
+                        buf = io.BytesIO()
+                        with wave.open(buf, 'wb') as out:
+                            out.setnchannels(1); out.setsampwidth(2); out.setframerate(sr)
+                            out.writeframes(raw_frames[:sr * 2 * 6])
+                        speaker_profile['reference_wav_b64'] = base64.b64encode(buf.getvalue()).decode('ascii')
+                        speaker_ready.set()
             except Exception:
                 pass
 
@@ -375,32 +401,65 @@ def serve():
             audio = None
             if config['mode'] == 'dub' and (item.get('translatedText') or '').strip():
                 vi = config['target'] == 'vi'
+                gpu_tts = os.environ.get('VITERBOX_API_URL' if vi else 'CHATTERBOX_API_URL')
                 fast_tts = os.environ.get('FAST_TTS_API_URL') if config['target'] in ('vi', 'en') else None
-                endpoint = (fast_tts or os.environ['VITERBOX_API_URL' if vi else 'CHATTERBOX_API_URL']).rstrip('/')
-                if fast_tts:
-                    body = {'text': item['translatedText'], 'length_scale': fast_tts_length_scale if vi else 0.92}
-                    if not vi:
-                        body['language'] = config['target']
-                    if config.get('cloneVoice'):
-                        with speaker_lock:
-                            f0_hz = speaker_profile['f0_hz']
-                            gender = speaker_profile['gender']
-                        body['clone_voice'] = True
+                data = None
+
+                if config.get('cloneVoice'):
+                    with speaker_lock:
+                        ref_b64 = speaker_profile['reference_wav_b64']
+                        f0_hz = speaker_profile['f0_hz']
+                        gender = speaker_profile['gender']
+                    # True neural zero-shot voice cloning via Viterbox (VI) / Chatterbox (EN).
+                    if ref_b64 and gpu_tts:
+                        clone_body = {'prompt': item['translatedText'], 'reference_audio_base64': ref_b64}
+                        if vi:
+                            clone_body.update(language='vi', sentence_pause_ms=80, crossfade_ms=20, split_sentences=False)
+                        try:
+                            resp = clients[1].post(gpu_tts.rstrip('/') + '/generate', json=clone_body)
+                            if resp.status_code == 200 and len(resp.content) >= 44 and resp.content[:4] == b'RIFF':
+                                data = resp.content
+                                tag = f"{'nam' if gender == 'male' else 'nữ'} · {round(f0_hz)} Hz" if f0_hz is not None else 'giọng video'
+                                item['timings']['clonedVoice'] = f"clone thật · {tag}"
+                        except Exception:
+                            data = None
+                    # Graceful fallback to pitch-adapted Piper if neural cloning isn't ready yet or failed.
+                    if data is None and fast_tts:
+                        body = {'text': item['translatedText'], 'length_scale': fast_tts_length_scale if vi else 0.92, 'clone_voice': True}
+                        if not vi:
+                            body['language'] = config['target']
                         if f0_hz is not None:
                             body['speaker_f0'] = f0_hz
                             body['speaker_gender'] = gender
                             item['timings']['clonedVoice'] = f"{'nam' if gender == 'male' else 'nữ'} · {round(f0_hz)} Hz"
                         else:
                             item['timings']['clonedVoice'] = 'đang lấy mẫu giọng'
-                    path = '/synthesize'
-                else:
+                        resp = clients[1].post(fast_tts.rstrip('/') + '/synthesize', json=body)
+                        if resp.status_code == 200 and len(resp.content) >= 44 and resp.content[:4] == b'RIFF':
+                            data = resp.content
+
+                # Non-clone mode: honor the user's selected voice on Viterbox/Chatterbox,
+                # falling back to fast_tts only if the selected GPU voice call fails.
+                if data is None and gpu_tts and config.get('voice'):
                     body = {'prompt': item['translatedText'], 'voice_key': config['voice']}
-                    path = '/generate'
-                if vi and not fast_tts:
-                    body.update(language='vi', sentence_pause_ms=80, crossfade_ms=20, split_sentences=False)
-                response = clients[1].post(endpoint + path, json=body)
-                data = response.content
-                if response.status_code != 200 or len(data) < 44 or data[:4] != b'RIFF':
+                    if vi:
+                        body.update(language='vi', sentence_pause_ms=80, crossfade_ms=20, split_sentences=False)
+                    try:
+                        resp = clients[1].post(gpu_tts.rstrip('/') + '/generate', json=body)
+                        if resp.status_code == 200 and len(resp.content) >= 44 and resp.content[:4] == b'RIFF':
+                            data = resp.content
+                    except Exception:
+                        data = None
+
+                if data is None and fast_tts:
+                    body = {'text': item['translatedText'], 'length_scale': fast_tts_length_scale if vi else 0.92}
+                    if not vi:
+                        body['language'] = config['target']
+                    resp = clients[1].post(fast_tts.rstrip('/') + '/synthesize', json=body)
+                    if resp.status_code == 200 and len(resp.content) >= 44 and resp.content[:4] == b'RIFF':
+                        data = resp.content
+
+                if data is None or len(data) < 44 or data[:4] != b'RIFF':
                     raise RuntimeError('GPU tạo giọng chưa phản hồi. Dừng và thử lại.')
                 # Read-ahead already fits media playback itself. Live capture needs
                 # pitch-preserving time compression before it reaches Web Audio.
@@ -458,6 +517,8 @@ def serve():
                                     cues = list(caption_cues)
                                 first_spoken = next((c['start'] for c in cues if (c.get('text') or '').strip()), position)
                                 sample_youtube_speaker(first_spoken)
+                                if config.get('cloneVoice') and not speaker_ready.is_set():
+                                    speaker_ready.wait(timeout=4.0)
                                 for item in caption_items(cues, position, duration, generation):
                                     while item['sourceStart'] > playhead + caption_read_ahead and not stopped():
                                         time.sleep(0.1)
@@ -550,7 +611,7 @@ def serve():
                                      'pcm': data[header_size:], 'started': time.monotonic()})
                 else:
                     raw = packet.get('text') or ''
-                    max_raw = 262144 if 'voice-sample' in raw[:64] else (65536 if config.get('input') == 'captions' else 2048)
+                    max_raw = 524288 if 'voice-sample' in raw[:64] else (65536 if config.get('input') == 'captions' else 2048)
                     if len(raw) > max_raw:
                         raise RuntimeError('Message too large')
                     data = json.loads(raw)
@@ -572,7 +633,7 @@ def serve():
                         caption_ready.set()
                     elif data.get('type') == 'voice-sample':
                         encoded_sample = data.get('audio') or ''
-                        if isinstance(encoded_sample, str) and 44 <= len(encoded_sample) <= 240000:
+                        if isinstance(encoded_sample, str) and 44 <= len(encoded_sample) <= 480000:
                             try:
                                 update_speaker_wav(base64.b64decode(encoded_sample))
                             except Exception:
@@ -638,21 +699,27 @@ def serve():
             tasks.append(asyncio.create_task(warm(os.environ['REALTIME_API_URL'])))
             async def prime_voice():
                 vi = config['target'] == 'vi'
+                gpu_tts = os.environ.get('VITERBOX_API_URL' if vi else 'CHATTERBOX_API_URL')
                 fast_tts = os.environ.get('FAST_TTS_API_URL') if config['target'] in ('vi', 'en') else None
-                endpoint = (fast_tts or os.environ['VITERBOX_API_URL' if vi else 'CHATTERBOX_API_URL']).rstrip('/')
+                if gpu_tts and (config.get('cloneVoice') or config.get('voice')):
+                    if config.get('cloneVoice'):
+                        # Wake the neural voice-cloning container so it is hot when the speaker sample arrives.
+                        await warm(gpu_tts)
+                        return
+                    body = {'prompt': 'Xin chào.' if vi else 'Hello.', 'voice_key': config['voice']}
+                    if vi:
+                        body.update(language='vi', sentence_pause_ms=80, crossfade_ms=20, split_sentences=False)
+                    response = await asyncio.to_thread(clients[1].post, gpu_tts.rstrip('/') + '/generate', json=body)
+                    if response.status_code == 200 and response.content[:4] == b'RIFF':
+                        return
                 if fast_tts:
                     body = {'text': 'Xin chào.' if vi else 'Hello.', 'length_scale': fast_tts_length_scale if vi else 0.92}
                     if not vi:
                         body['language'] = config['target']
-                    path = '/synthesize'
-                else:
-                    body = {'prompt': 'Xin chào.' if vi else 'Hello.', 'voice_key': config['voice']}
-                    path = '/generate'
-                if vi and not fast_tts:
-                    body.update(language='vi', sentence_pause_ms=80, crossfade_ms=20, split_sentences=False)
-                response = await asyncio.to_thread(clients[1].post, endpoint + path, json=body)
-                if response.status_code != 200 or response.content[:4] != b'RIFF':
-                    raise RuntimeError('Không khởi tạo được giọng đọc. Dừng và thử lại.')
+                    response = await asyncio.to_thread(clients[1].post, fast_tts.rstrip('/') + '/synthesize', json=body)
+                    if response.status_code == 200 and response.content[:4] == b'RIFF':
+                        return
+                raise RuntimeError('Không khởi tạo được giọng đọc. Dừng và thử lại.')
             if config['mode'] == 'dub':
                 tasks.append(asyncio.create_task(prime_voice()))
             # Do not race /generate against /health on a single-input GPU service:
