@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { z } from "zod";
 import { toast } from "sonner";
 import { useForm } from "@tanstack/react-form";
@@ -58,29 +58,43 @@ import {
     CommandItem,
     CommandList,
 } from "@/components/ui/command";
-import {
-    VOICE_CATEGORIES,
-    VOICE_CATEGORY_LABELS,
-} from "@/features/voices/data/voice-categories";
+import { VOICE_CATEGORIES } from "@/features/voices/data/voice-categories";
+import { useI18n } from "@/i18n/client";
+import type { Locale } from "@/i18n/config";
+import type { Translate } from "@/i18n/translate";
 import { VoiceRecorder } from "./voice-recorder";
 
-const LANGUAGE_OPTIONS = locales.all
-    .filter((l) => l.tag && l.tag.includes("-") && l.name)
-    .map((l) => ({
-        value: l.tag,
-        label: l.location ? `${l.name} (${l.location})` : l.name,
-    }));
+const LANGUAGE_LOCALES = locales.all.filter((l) => l.tag && l.tag.includes("-") && l.name);
 
-const voiceCreateFormSchema = z.object({
-    name: z.string().min(1, "Name is required"),
-    file: z
-        .instanceof(File, { message: "An audio file is required" })
-        .nullable()
-        .refine((f) => f !== null, "An audio file is required"),
-    category: z.string().min(1, "A category is required"),
-    language: z.string().min(1, "A language is required"),
-    description: z.string(),
-});
+function languageOptions(locale: Locale) {
+    const displayNames = locale === "en"
+        ? null
+        : new Intl.DisplayNames([locale], { type: "language" });
+
+    return LANGUAGE_LOCALES.map((l) => {
+        const fallback = l.location ? `${l.name} (${l.location})` : l.name;
+        let label = fallback;
+        try {
+            label = displayNames?.of(l.tag) ?? fallback;
+        } catch {
+            label = fallback;
+        }
+        return { value: l.tag, label };
+    });
+}
+
+function createVoiceFormSchema(t: Translate) {
+    return z.object({
+        name: z.string().min(1, t("voiceCreate.nameRequired")),
+        file: z
+            .instanceof(File, { message: t("voiceCreate.fileRequired") })
+            .nullable()
+            .refine((f) => f !== null, t("voiceCreate.fileRequired")),
+        category: z.string().min(1, t("voiceCreate.categoryRequired")),
+        language: z.string().min(1, t("voiceCreate.languageRequired")),
+        description: z.string(),
+    });
+}
 
 function FileDropzone({
     file,
@@ -91,6 +105,7 @@ function FileDropzone({
     onFileChange: (file: File | null) => void;
     isInvalid?: boolean;
 }) {
+    const { t } = useI18n();
     const { isPlaying, togglePlay } = useAudioPlayback(file);
     const {
         getRootProps,
@@ -166,17 +181,17 @@ function FileDropzone({
 
             <div className="flex flex-col items-center gap-1.5">
                 <p className="text-base font-semibold tracking-tight">
-                    Upload your audio file
+                    {t("voiceCreate.uploadTitle")}
                 </p>
 
                 <p className="text-center text-sm text-muted-foreground">
-                    Support all audio formats, max size 20MB
+                    {t("voiceCreate.uploadHint")}
                 </p>
             </div>
 
             <Button type="button" variant="outline" size="sm">
                 <FolderOpen className="size-3.5" />
-                Upload file
+                {t("voiceCreate.uploadButton")}
             </Button>
         </div>
     )
@@ -192,8 +207,10 @@ function LanguageCombobox({
     onChange: (value: string) => void;
     isInvalid?: boolean;
 }) {
+    const { t, locale } = useI18n();
     const [open, setOpen] = useState(false);
-    const selectedLabel = LANGUAGE_OPTIONS.find((l) => l.value === value)?.label ?? "";
+    const options = useMemo(() => languageOptions(locale), [locale]);
+    const selectedLabel = options.find((l) => l.value === value)?.label ?? "";
 
     return (
         <Popover open={open} onOpenChange={setOpen} modal>
@@ -211,7 +228,7 @@ function LanguageCombobox({
                 >
                     <div className="flex items-center gap-2 truncate">
                         <Globe className="size-4 shrink-0 text-muted-foreground" />
-                        {value ? selectedLabel : "Select a language..."}
+                        {value ? selectedLabel : t("voiceCreate.selectLanguage")}
                     </div>
                     <ChevronsUpDown className="size-4 shrink-0 opacity-50" />
                 </Button>
@@ -221,14 +238,14 @@ function LanguageCombobox({
                 onOpenAutoFocus={(e) => e.preventDefault()}
             >
                 <Command>
-                    <CommandInput placeholder="Search language..." />
+                    <CommandInput placeholder={t("voiceCreate.searchLanguage")} />
                     <CommandList className="max-h-52 overflow-y-auto overscroll-contain touch-pan-y">
-                        <CommandEmpty>No language found.</CommandEmpty>
+                        <CommandEmpty>{t("voiceCreate.noLanguage")}</CommandEmpty>
                         <CommandGroup>
-                            {LANGUAGE_OPTIONS.map((lang) => (
+                            {options.map((lang) => (
                                 <CommandItem
                                     key={lang.value}
-                                    value={lang.label}
+                                    value={`${lang.label} ${lang.value}`}
                                     onSelect={() => {
                                         onChange(lang.value);
                                         setOpen(false);
@@ -264,6 +281,8 @@ export function VoiceCreateForm({
 }: VoiceCreateFormProps) {
     const trpc = useTRPC();
     const queryClient = useQueryClient();
+    const { t } = useI18n();
+    const voiceCreateFormSchema = useMemo(() => createVoiceFormSchema(t), [t]);
 
     const createMutation = useMutation({
         mutationFn: async ({
@@ -295,7 +314,7 @@ export function VoiceCreateForm({
 
             if (!response.ok) {
                 const body = await response.json();
-                throw new Error(body.error ?? "Failed to create voice");
+                throw new Error(body.error ?? t("voiceCreate.failed"));
             }
 
             return response.json();
@@ -323,13 +342,13 @@ export function VoiceCreateForm({
                     description: value.description || undefined,
                 });
 
-                toast.success("Voice created successfully!");
+                toast.success(t("voiceCreate.success"));
                 queryClient.invalidateQueries({
-                    queryKey: trpc.voices.getAll.queryKey(),
+                    queryKey: trpc.voices.pathKey(),
                 });
                 form.reset();
             } catch (error) {
-                const message = error instanceof Error ? error.message : "Failed to create voice";
+                const message = error instanceof Error ? error.message : t("voiceCreate.failed");
                 if (onError) {
                     onError(message);
                 }
@@ -368,11 +387,11 @@ export function VoiceCreateForm({
                                     <TabsList className="h-11! w-full">
                                         <TabsTrigger value="upload">
                                             <Upload className="size-3.5" />
-                                            Upload
+                                            {t("voiceCreate.upload")}
                                         </TabsTrigger>
                                         <TabsTrigger value="record">
                                             <Mic className="size-3.5" />
-                                            Record
+                                            {t("voiceCreate.record")}
                                         </TabsTrigger>
                                     </TabsList>
                                     <TabsContent value="upload">
@@ -407,7 +426,7 @@ export function VoiceCreateForm({
                                     </div>
                                     <Input
                                         id={field.name}
-                                        placeholder="Voice Label"
+                                        placeholder={t("voiceCreate.namePlaceholder")}
                                         aria-invalid={isInvalid}
                                         value={field.state.value}
                                         onChange={(e) => field.handleChange(e.target.value)}
@@ -451,12 +470,12 @@ export function VoiceCreateForm({
                                         onValueChange={field.handleChange}
                                     >
                                         <SelectTrigger className="w-full pl-10">
-                                            <SelectValue placeholder="Select category..." />
+                                            <SelectValue placeholder={t("voiceCreate.selectCategory")} />
                                         </SelectTrigger>
                                         <SelectContent>
                                             {VOICE_CATEGORIES.map((cat) => (
                                                 <SelectItem key={cat} value={cat}>
-                                                    {VOICE_CATEGORY_LABELS[cat]}
+                                                    {t(`category.${cat}`)}
                                                 </SelectItem>
                                             ))}
                                         </SelectContent>
@@ -479,7 +498,7 @@ export function VoiceCreateForm({
                                     </div>
                                     <Textarea
                                         id={field.name}
-                                        placeholder="Describe this voice..."
+                                        placeholder={t("voiceCreate.descriptionPlaceholder")}
                                         aria-invalid={isInvalid}
                                         value={field.state.value}
                                         onChange={(e) => field.handleChange(e.target.value)}
@@ -501,7 +520,7 @@ export function VoiceCreateForm({
                     {({ isSubmitting }) => {
                         const submitButton = (
                             <Button type="submit" disabled={isSubmitting}>
-                                {isSubmitting ? "Creating..." : "Create Voice"}
+                                {isSubmitting ? t("voiceCreate.creating") : t("voiceCreate.submit")}
                             </Button>
                         );
 

@@ -2,13 +2,16 @@
 
 import { VoiceAvatar } from "@/components/voice-avatar/voice-avatar";
 import { useTRPC } from "@/trpc/client";
+import { useI18n } from "@/i18n/client";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
+import { vi } from "date-fns/locale";
 import { AudioLines, AudioWaveform, Clock } from "lucide-react";
 import Link from "next/link";
 
 export function SettingsPanelHistory() {
     const trpc = useTRPC();
+    const { t, locale } = useI18n();
 
     const { data: generations } = useSuspenseQuery(
         trpc.generations.getAll.queryOptions(),
@@ -32,10 +35,10 @@ export function SettingsPanelHistory() {
 
                 </div>
                 <p className="font-semibold tracking-tight">
-                    No generations yet
+                    {t("tts.noGenerations")}
                 </p>
                 <p className="max-w-48 text-center text-xs text-muted-foreground">
-                    Generate some audio and it will appear here
+                    {t("tts.noGenerationsHint")}
                 </p>
             </div>
         );
@@ -66,6 +69,7 @@ export function SettingsPanelHistory() {
                                     new Date(generation.createdAt),
                                     {
                                         addSuffix: true,
+                                        locale: locale === "vi" ? vi : undefined,
                                     },
                                 )}
                             </span>

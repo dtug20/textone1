@@ -1,5 +1,16 @@
 import Link from "next/link";
-import { Mic, MoreHorizontal, Pause, Play, Trash2 } from "lucide-react";
+import { useState } from "react";
+import {
+    Bookmark,
+    BookmarkCheck,
+    Globe,
+    Lock,
+    Mic,
+    MoreHorizontal,
+    Pause,
+    Play,
+    Trash2,
+} from "lucide-react";
 import { toast } from 'sonner';
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
@@ -21,59 +32,115 @@ import {
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { VoiceAvatar } from "@/components/voice-avatar/voice-avatar";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "@/trpc/routers/_app";
-import { VOICE_CATEGORY_LABELS } from "../data/voice-categories";
 import { useAudioPlayback } from "@/hooks/use-audio-playback";
 import { useTRPC } from "@/trpc/client";
-import { useState } from "react";
+import { useI18n } from "@/i18n/client";
+import type { Locale } from "@/i18n/config";
+import { regionLabel } from "@/i18n/regions";
+import { cn } from "@/lib/utils";
 
-export type VoiceItem = inferRouterOutputs<AppRouter>["voices"]["getAll"]["custom"][number];
+type RouterOutputs = inferRouterOutputs<AppRouter>;
+
+export type VoiceItem =
+    | RouterOutputs["voices"]["getAll"]["custom"][number]
+    | RouterOutputs["voices"]["getExplore"]["community"][number];
+
+export type VoiceCardMode = "uploaded" | "saved" | "explore";
 
 interface VoiceCardProps {
     voice: VoiceItem;
+    mode: VoiceCardMode;
 };
 
-const regionName = new Intl.DisplayNames(['en'], { type: 'region' });
-
-function parseLanguage(locale: string) {
-    const [, country] = locale.split("-");
-    if (!country) return { flag: "", region: locale };
+function parseLanguage(language: string, locale: Locale) {
+    const [, country] = language.split("-");
+    if (!country) return { flag: "", region: language };
 
     const flag = [...country.toUpperCase()]
         .map((c) => String.fromCodePoint(0x1f1e6 + c.charCodeAt(0) - 65))
         .join("");
 
-    const region = regionName.of(country) ?? country;
-
-    return { flag, region };
+    return { flag, region: regionLabel(locale, country) };
 };
 
 export function VoiceCard({
-    voice
+    voice,
+    mode,
 }: VoiceCardProps) {
+    const { t, locale } = useI18n();
     const [showDeleteDialog, setShowDeleteDialog] = useState(false);
-    const { flag, region } = parseLanguage(voice.language);
+    const [showPublicDialog, setShowPublicDialog] = useState(false);
+    const { flag, region } = parseLanguage(voice.language, locale);
+
+    const canManage = "canManage" in voice && voice.canManage;
+    const isSaved = mode === "saved" || ("isSaved" in voice && voice.isSaved);
+    const isOwnVoice = mode === "uploaded" && voice.variant === "CUSTOM";
 
     const audioSrc = voice.previewUrl;
     const { isPlaying, isLoading, togglePlay } = useAudioPlayback(audioSrc);
 
     const trpc = useTRPC();
     const queryClient = useQueryClient();
+    const invalidateVoices = () => queryClient.invalidateQueries({
+        queryKey: trpc.voices.pathKey(),
+    });
+
     const deleteMutation = useMutation(
         trpc.voices.delete.mutationOptions({
             onSuccess: () => {
-                toast.success("Voice deleted successfully");
-                queryClient.invalidateQueries({
-                    queryKey: trpc.voices.getAll.queryKey(),
-                });
+                toast.success(t("voiceCard.deleted"));
+                invalidateVoices();
             },
             onError: (error) => {
-                toast.error(error.message ?? "Failed to delete voice");
+                toast.error(error.message || t("voiceCard.deleteFailed"));
             },
         }),
     );
+
+    const saveOptions = {
+        onSuccess: () => {
+            toast.success(t(isSaved ? "voiceCard.unsaved" : "voiceCard.saved"));
+            invalidateVoices();
+        },
+        onError: () => {
+            toast.error(t("voiceCard.saveFailed"));
+        },
+    };
+    const saveMutation = useMutation(trpc.voices.save.mutationOptions(saveOptions));
+    const unsaveMutation = useMutation(trpc.voices.unsave.mutationOptions(saveOptions));
+    const isSaving = saveMutation.isPending || unsaveMutation.isPending;
+
+    const visibilityMutation = useMutation(
+        trpc.voices.setVisibility.mutationOptions({
+            onSuccess: ({ isPublic }) => {
+                toast.success(t(isPublic ? "voiceCard.nowPublic" : "voiceCard.nowPrivate"));
+                setShowPublicDialog(false);
+                invalidateVoices();
+            },
+            onError: () => {
+                toast.error(t("voiceCard.visibilityFailed"));
+            },
+        }),
+    );
+
+    const toggleSaved = () => {
+        if (isSaved) unsaveMutation.mutate({ id: voice.id });
+        else saveMutation.mutate({ id: voice.id });
+    };
+
+    const toggleVisibility = () => {
+        if (voice.isPublic) visibilityMutation.mutate({ id: voice.id, isPublic: false });
+        else setShowPublicDialog(true);
+    };
+
+    const saveLabel = t(isSaved ? "voiceCard.unsave" : "voiceCard.save");
+    const visibilityLabel = canManage
+        ? t(voice.isPublic ? "voiceCard.makePrivate" : "voiceCard.makePublic")
+        : t("voiceCard.onlyCreator");
 
     return (
         <div className="flex items-center gap-1 overflow-hidden rounded-xl border pr-3 lg:pr-6">
@@ -89,11 +156,11 @@ export function VoiceCard({
             </div>
 
             <div className="flex min-w-0 flex-1 flex-col gap-1.5 lg:gap-3">
-                <div className="flex items-center gap-1.5 line-clamp-1 text-sm font-medium tracking-tight">
-                    {voice.name}
+                <div className="flex min-w-0 items-center gap-1.5 text-sm font-medium tracking-tight">
+                    <span className="truncate">{voice.name}</span>
                     <span className="size-1 shrink-0 rounded-full bg-muted-foreground/50" />
-                    <span className="text-[#327c88]">
-                        {VOICE_CATEGORY_LABELS[voice.category]}
+                    <span className="shrink-0 text-[#327c88]">
+                        {t(`category.${voice.category}`)}
                     </span>
                 </div>
 
@@ -101,10 +168,30 @@ export function VoiceCard({
                     {voice.description}
                 </p>
 
-                <p className="flex items-center gap-1 text-xs">
-                    <span className="shrink-0">{flag}</span>
-                    <span className="truncate font-medium">{region}</span>
-                </p>
+                <div className="flex min-w-0 items-center gap-2 text-xs">
+                    <p className="flex min-w-0 items-center gap-1">
+                        <span className="shrink-0">{flag}</span>
+                        <span className="truncate font-medium">{region}</span>
+                    </p>
+                    {isOwnVoice && (
+                        <span
+                            className={cn(
+                                "inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-px text-[11px] font-medium",
+                                voice.isPublic
+                                    ? "border-[#327c88]/30 bg-[#327c88]/5 text-[#327c88]"
+                                    : "text-muted-foreground",
+                            )}
+                        >
+                            {voice.isPublic ? <Globe className="size-3" /> : <Lock className="size-3" />}
+                            {t(voice.isPublic ? "voiceCard.public" : "voiceCard.private")}
+                        </span>
+                    )}
+                    {mode === "saved" && voice.variant === "SYSTEM" && (
+                        <span className="inline-flex shrink-0 items-center rounded-full border px-1.5 py-px text-[11px] font-medium text-muted-foreground">
+                            {t("voiceCard.builtIn")}
+                        </span>
+                    )}
+                </div>
             </div>
 
             <div className="ml-1 flex shrink-0 items-center gap-1 lg:ml-3 lg:gap-2">
@@ -114,6 +201,7 @@ export function VoiceCard({
                     className="rounded-full"
                     onClick={() => { togglePlay() }}
                     disabled={isLoading}
+                    aria-label={t(isPlaying ? "common.pause" : "common.play")}
                 >
                     {isLoading ? (
                         <Spinner className="size-4" />
@@ -123,6 +211,64 @@ export function VoiceCard({
                         <Play className="size-4" />
                     )}
                 </Button>
+
+                {mode !== "uploaded" && (
+                    <Tooltip>
+                        <TooltipTrigger asChild>
+                            <Button
+                                variant="outline"
+                                size="icon-sm"
+                                className={cn(
+                                    "rounded-full",
+                                    isSaved && "border-[#327c88]/30 bg-[#327c88]/5 text-[#327c88] hover:bg-[#327c88]/10 hover:text-[#327c88]",
+                                )}
+                                onClick={toggleSaved}
+                                disabled={isSaving}
+                                aria-pressed={isSaved}
+                                aria-label={saveLabel}
+                            >
+                                {isSaving ? (
+                                    <Spinner className="size-4" />
+                                ) : isSaved ? (
+                                    <BookmarkCheck className="size-4" />
+                                ) : (
+                                    <Bookmark className="size-4" />
+                                )}
+                            </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>{saveLabel}</TooltipContent>
+                    </Tooltip>
+                )}
+
+                {isOwnVoice && (
+                    <Tooltip>
+                        <TooltipTrigger asChild>
+                            <span tabIndex={canManage ? undefined : 0}>
+                                <Button
+                                    variant="outline"
+                                    size="icon-sm"
+                                    className={cn(
+                                        "rounded-full",
+                                        voice.isPublic && "border-[#327c88]/30 bg-[#327c88]/5 text-[#327c88] hover:bg-[#327c88]/10 hover:text-[#327c88]",
+                                    )}
+                                    onClick={toggleVisibility}
+                                    disabled={!canManage || visibilityMutation.isPending}
+                                    aria-label={visibilityLabel}
+                                >
+                                    {visibilityMutation.isPending ? (
+                                        <Spinner className="size-4" />
+                                    ) : voice.isPublic ? (
+                                        <Globe className="size-4" />
+                                    ) : (
+                                        <Lock className="size-4" />
+                                    )}
+                                </Button>
+                            </span>
+                        </TooltipTrigger>
+                        <TooltipContent>{visibilityLabel}</TooltipContent>
+                    </Tooltip>
+                )}
+
                 <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                         <Button
@@ -137,36 +283,87 @@ export function VoiceCard({
                         <DropdownMenuItem asChild>
                             <Link href={`/text-to-speech?voiceId=${voice.id}`}>
                                 <Mic className="size-4 text-foreground" />
-                                <span className="font-medium">Use this voice</span>
+                                <span className="font-medium">{t("voiceCard.use")}</span>
                             </Link>
                         </DropdownMenuItem>
-                        {voice.variant === "CUSTOM" && (
+                        {mode !== "uploaded" && (
+                            <DropdownMenuItem onClick={toggleSaved} disabled={isSaving}>
+                                {isSaved ? (
+                                    <BookmarkCheck className="size-4 text-foreground" />
+                                ) : (
+                                    <Bookmark className="size-4 text-foreground" />
+                                )}
+                                <span className="font-medium">{saveLabel}</span>
+                            </DropdownMenuItem>
+                        )}
+                        {isOwnVoice && canManage && (
+                            <DropdownMenuItem onClick={toggleVisibility} disabled={visibilityMutation.isPending}>
+                                {voice.isPublic ? (
+                                    <Lock className="size-4 text-foreground" />
+                                ) : (
+                                    <Globe className="size-4 text-foreground" />
+                                )}
+                                <span className="font-medium">{visibilityLabel}</span>
+                            </DropdownMenuItem>
+                        )}
+                        {isOwnVoice && (
                             <DropdownMenuItem
                                 onClick={() => setShowDeleteDialog(true)}
                                 className="text-destructive focus:text-destructive"
                             >
                                 <Trash2 className="size-4 text-destructive" />
-                                <span className="font-medium">Delete voice</span>
+                                <span className="font-medium">{t("voiceCard.delete")}</span>
                             </DropdownMenuItem>
                         )}
                     </DropdownMenuContent>
                 </DropdownMenu>
 
-                {voice.variant === "CUSTOM" && (
+                {isOwnVoice && canManage && (
+                    <AlertDialog
+                        open={showPublicDialog}
+                        onOpenChange={setShowPublicDialog}
+                    >
+                        <AlertDialogContent>
+                            <AlertDialogHeader>
+                                <AlertDialogTitle>{t("voiceCard.publicDialogTitle")}</AlertDialogTitle>
+                                <AlertDialogDescription>
+                                    {t("voiceCard.publicDialogDescription", { name: voice.name })}
+                                </AlertDialogDescription>
+                            </AlertDialogHeader>
+                            <AlertDialogFooter>
+                                <AlertDialogCancel disabled={visibilityMutation.isPending}>
+                                    {t("common.cancel")}
+                                </AlertDialogCancel>
+                                <AlertDialogAction
+                                    disabled={visibilityMutation.isPending}
+                                    onClick={(e) => {
+                                        e.preventDefault();
+                                        visibilityMutation.mutate({ id: voice.id, isPublic: true });
+                                    }}
+                                >
+                                    {visibilityMutation.isPending && <Spinner className="size-3" />}
+                                    {t("voiceCard.makePublic")}
+                                </AlertDialogAction>
+                            </AlertDialogFooter>
+                        </AlertDialogContent>
+                    </AlertDialog>
+                )}
+
+                {isOwnVoice && (
                     <AlertDialog
                         open={showDeleteDialog}
                         onOpenChange={setShowDeleteDialog}
                     >
                         <AlertDialogContent>
                             <AlertDialogHeader>
-                                <AlertDialogTitle>Delete voice</AlertDialogTitle>
+                                <AlertDialogTitle>{t("voiceCard.delete")}</AlertDialogTitle>
                                 <AlertDialogDescription>
-                                    Are you sure you want to delete &quot;{voice.name}&quot;? This action cannot be undone.
+                                    {t("voiceCard.deleteDescription", { name: voice.name })}
                                 </AlertDialogDescription>
                             </AlertDialogHeader>
                             <AlertDialogFooter>
                                 <AlertDialogCancel disabled={deleteMutation.isPending}>
-                                    Cancel
+                                    {t("common.cancel")}
                                 </AlertDialogCancel>
                                 <AlertDialogAction
                                     variant="destructive"
@@ -179,7 +376,7 @@ export function VoiceCard({
                                         );
                                     }}
                                 >
-                                    {deleteMutation.isPending ? "Deleting..." : "Delete"}
+                                    {deleteMutation.isPending ? t("common.deleting") : t("common.delete")}
                                 </AlertDialogAction>
                             </AlertDialogFooter>
                         </AlertDialogContent>

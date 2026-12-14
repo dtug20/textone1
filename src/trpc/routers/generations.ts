@@ -106,7 +106,8 @@ export const generationsRouter = createTRPCRouter({
                     id: input.voiceId,
                     OR: [
                         { variant: "SYSTEM" },
-                        { variant: "CUSTOM", orgId: ctx.orgId, }
+                        { variant: "CUSTOM", orgId: ctx.orgId, },
+                        { variant: "CUSTOM", isPublic: true, savedBy: { some: { orgId: ctx.orgId } } },
                     ],
                 },
                 select: {

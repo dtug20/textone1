@@ -29,6 +29,7 @@ import {
     Home,
     LayoutGrid,
     AudioLines,
+    Compass,
     Volume2,
     Settings,
     Headphones,
@@ -37,6 +38,8 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { VoiceCreateDialog } from "@/features/voices/components/voice-create-dialog";
+import { SidebarLanguageSwitcher } from "@/components/language-switcher";
+import { useI18n } from "@/i18n/client";
 import { useState } from "react";
 
 
@@ -101,42 +104,43 @@ function NavSection({ label, items, pathname }: NavSectionProps) {
 export function DashboardSidebar() {
     const pathname = usePathname();
     const clerk = useClerk();
+    const { t } = useI18n();
     const [voiceDialogOpen, setVoiceDialogOpen] = useState(false);
 
 
     const mainMenuItems: MenuItem[] = [
         {
-            title: "Dashboard",
+            title: t("nav.dashboard"),
             url: "/",
             icon: Home
         },
         {
-            title: "Explore voices",
+            title: t("nav.myVoices"),
             url: "/voices",
             icon: LayoutGrid
         },
         {
-            title: "Download voice packs",
-            url: "/voice-packs",
-            icon: Volume2
+            title: t("nav.exploreVoices"),
+            url: "/explore",
+            icon: Compass
         },
         {
-            title: "Text to speech",
+            title: t("nav.textToSpeech"),
             url: "/text-to-speech",
             icon: AudioLines
         },
         {
-            title: "Realtime speech",
+            title: t("nav.realtime"),
             url: "/realtime",
             icon: Headphones
         },
         {
-            title: "Video đã dịch",
+            title: t("nav.videos"),
             url: "/videos",
             icon: Video
         },
         {
-            title: "Voice cloning",
+            title: t("nav.voiceCloning"),
             icon: Volume2,
             onClick: () => setVoiceDialogOpen(true),
         },
@@ -144,12 +148,12 @@ export function DashboardSidebar() {
 
     const othersMenuItems: MenuItem[] = [
         {
-            title: "Settings",
+            title: t("nav.settings"),
             icon: Settings,
             onClick: () => clerk.openOrganizationProfile(),
         },
         {
-            title: "Help an support",
+            title: t("nav.help"),
             url: "mailto:dtug204@gmail.com",
             icon: Headphones,
         },
@@ -209,14 +213,17 @@ export function DashboardSidebar() {
                 <SidebarContent>
                     <NavSection items={mainMenuItems} pathname={pathname} />
                     <NavSection
-                        label="Other"
+                        label={t("nav.other")}
                         items={othersMenuItems}
                         pathname={pathname}
                     />
                 </SidebarContent>
                 <div className="border-b border-dashed border-border" />
                 <SidebarFooter className="gap-3 py-3">
-                    <SidebarMenu>
+                    <SidebarMenu className="gap-3">
+                        <SidebarMenuItem>
+                            <SidebarLanguageSwitcher />
+                        </SidebarMenuItem>
                         <SidebarMenuItem>
                             <UserButton
                                 showName

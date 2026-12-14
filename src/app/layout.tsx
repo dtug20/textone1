@@ -3,12 +3,15 @@ import { Inter, Geist_Mono } from "next/font/google";
 import { Toaster } from "@/components/ui/sonner";
 import { NuqsAdapter } from "nuqs/adapters/next/app";
 import { ClerkProvider } from "@clerk/nextjs";
+import { viVN } from "@clerk/localizations";
 import { TRPCReactProvider } from "@/trpc/client";
+import { I18nProvider } from "@/i18n/client";
+import { getI18n } from "@/i18n/server";
 import "./globals.css";
 
 const inter = Inter({
   variable: "--font-geist-sans",
-  subsets: ["latin"],
+  subsets: ["latin", "vietnamese"],
 });
 
 const geistMono = Geist_Mono({
@@ -16,29 +19,36 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-export const metadata: Metadata = {
-  title: {
-    default: "Resonance",
-    template: "%s | Resonance",
-  },
-  description: "AI-powered text-to-speech and voice cloning platform",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getI18n();
+  return {
+    title: {
+      default: "Resonance",
+      template: "%s | Resonance",
+    },
+    description: t("meta.description"),
+  };
+}
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const { locale } = await getI18n();
+
   return (
-    <ClerkProvider>
+    <ClerkProvider localization={locale === "vi" ? viVN : undefined}>
       <TRPCReactProvider>
-        <html lang="en">
+        <html lang={locale}>
           <body
             className={`${inter.variable} ${geistMono.variable} antialiased`}
           >
-            <NuqsAdapter>
-              {children}
-            </NuqsAdapter>
+            <I18nProvider initialLocale={locale}>
+              <NuqsAdapter>
+                {children}
+              </NuqsAdapter>
+            </I18nProvider>
             <Toaster />
           </body>
         </html>

@@ -2,9 +2,10 @@ import { PrismaClient } from "@/generated/prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 
 import { env } from "./env";
+import { withVerifyFullSsl } from "./postgres";
 
 const adapter = new PrismaPg({
-    connectionString: env.DATABASE_URL,
+    connectionString: withVerifyFullSsl(env.DATABASE_URL),
 });
 
 const globalForPrisma = global as unknown as { prisma: PrismaClient };

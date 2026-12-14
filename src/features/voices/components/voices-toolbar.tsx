@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useQueryState } from "nuqs";;
+import { useQueryState } from "nuqs";
 import { useDebouncedCallback } from "use-debounce";
 import { Search, Sparkles } from "lucide-react";
 
@@ -9,10 +9,18 @@ import {
     InputGroupInput,
     InputGroupAddon,
 } from "@/components/ui/input-group";
+import { useI18n } from "@/i18n/client";
 import { voicesSearchParams } from "../lib/params";
 import { VoiceCreateDialog } from "./voice-create-dialog";
 
-export function VoicesToolbar() {
+export function VoicesToolbar({
+    title,
+    description,
+}: {
+    title: string;
+    description: string;
+}) {
+    const { t } = useI18n();
     const [query, setQuery] = useQueryState(
         "query",
         voicesSearchParams.query
@@ -29,10 +37,10 @@ export function VoicesToolbar() {
         <div className="space-y-4">
             <div>
                 <h2 className="text-xl lg:text-2xl font-semibold tracking-tight">
-                    All Libraries
+                    {title}
                 </h2>
                 <p className="text-sm text-muted-foreground">
-                    Discover your voices, or make your own
+                    {description}
                 </p>
             </div>
 
@@ -43,7 +51,7 @@ export function VoicesToolbar() {
                             <Search className="size-4" />
                         </InputGroupAddon>
                         <InputGroupInput
-                            placeholder="Search voices..."
+                            placeholder={t("voices.searchPlaceholder")}
                             value={localQuery}
                             onChange={(e) => {
                                 setLocalQuery(e.target.value);
@@ -55,7 +63,7 @@ export function VoicesToolbar() {
                         <VoiceCreateDialog>
                             <Button size="sm">
                                 <Sparkles />
-                                Custom voice
+                                {t("voices.customVoice")}
                             </Button>
                         </VoiceCreateDialog>
                     </div>
@@ -64,7 +72,7 @@ export function VoicesToolbar() {
                         <VoiceCreateDialog>
                             <Button size="sm" className="w-full">
                                 <Sparkles />
-                                Custom voice
+                                {t("voices.customVoice")}
                             </Button>
                         </VoiceCreateDialog>
                     </div>

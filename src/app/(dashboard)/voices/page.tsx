@@ -5,8 +5,12 @@ import { prefetch, trpc, HydrateClient } from "@/trpc/server";
 
 import { voicesSearchParamsCache } from "@/features/voices/lib/params";
 import { VoicesView } from "@/features/voices/views/voices-view";
+import { getI18n } from "@/i18n/server";
 
-export const metadata: Metadata = { title: "Voices" };
+export async function generateMetadata(): Promise<Metadata> {
+    const { t } = await getI18n();
+    return { title: t("nav.myVoices") };
+}
 
 export default async function VoicesPage({
     searchParams,

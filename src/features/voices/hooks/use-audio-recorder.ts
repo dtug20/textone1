@@ -7,7 +7,7 @@ export function useAudioRecorder() {
     const [isRecording, setIsRecording] = useState(false);
     const [elapsedTime, setElapsedTime] = useState(0);
     const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
-    const [error, setError] = useState<string | null>(null);
+    const [error, setError] = useState<"micDenied" | "micFailed" | null>(null);
 
     const recorderRef = useRef<RecordRTCType | null>(null);
     const streamRef = useRef<MediaStream | null>(null);
@@ -114,11 +114,9 @@ export function useAudioRecorder() {
         } catch (error) {
             cleanup();
             if (error instanceof DOMException && error.name === "NotAllowedError") {
-                setError(
-                    "Microphone access denied. Please allow microphone access in your browser settings."
-                );
+                setError("micDenied");
             } else {
-                setError("Failed to start microphone. Please check your device.");
+                setError("micFailed");
             }
         }
     }, [cleanup]);

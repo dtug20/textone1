@@ -1,9 +1,7 @@
 'use client';
 
+import { Fragment } from "react";
 import { useStore } from "@tanstack/react-form";
-import {
-    VOICE_CATEGORY_LABELS
-} from "@/features/voices/data/voice-categories";
 
 import { Field, FieldLabel } from "@/components/ui/field";
 import {
@@ -18,6 +16,7 @@ import {
 } from "@/components/ui/select";
 import { useTypedAppFormContext } from "@/hooks/use-app-form";
 import { VoiceAvatar } from "@/components/voice-avatar/voice-avatar";
+import { useI18n } from "@/i18n/client";
 
 import { useTTSVoices } from "../contexts/tts-voices-context";
 import { ttsFormOptions } from "./text-to-speech-form";
@@ -25,9 +24,11 @@ import { ttsFormOptions } from "./text-to-speech-form";
 export function VoiceSelector() {
     const {
         customVoices,
+        savedVoices,
         systemVoices,
         allVoices: voices
     } = useTTSVoices();
+    const { t } = useI18n();
 
     const form = useTypedAppFormContext(ttsFormOptions);
     const voiceId = useStore(form.store, (s) => s.values.voiceId);
@@ -40,15 +41,21 @@ export function VoiceSelector() {
         : hasMissingSelectedVoice
             ? {
                 id: voiceId,
-                name: "Unavailable Voice",
+                name: t("tts.unavailableVoice"),
                 category: null as null,
             }
             : voices[0];
 
+    const groups = [
+        { label: t("myVoices.uploaded"), voices: customVoices },
+        { label: t("myVoices.saved"), voices: savedVoices },
+        { label: t("explore.builtIn"), voices: systemVoices },
+    ].filter((group) => group.voices.length > 0);
+
     return (
         <Field>
             <FieldLabel>
-                Voice style
+                {t("tts.voiceStyle")}
             </FieldLabel>
             <Select
                 value={voiceId}
@@ -67,7 +74,7 @@ export function VoiceSelector() {
                                 <span className="truncate text-sm font-medium tracking-tight">
                                     {currentVoice.name}
                                     {currentVoice.category &&
-                                        ` - ${VOICE_CATEGORY_LABELS[currentVoice.category]}`
+                                        ` - ${t(`category.${currentVoice.category}`)}`
                                     }
                                 </span>
                             </>
@@ -79,7 +86,7 @@ export function VoiceSelector() {
                     {hasMissingSelectedVoice && currentVoice && (
                         <>
                             <SelectGroup>
-                                <SelectLabel>Selected voice</SelectLabel>
+                                <SelectLabel>{t("tts.selectedVoice")}</SelectLabel>
                                 <SelectItem value={currentVoice.id}>
                                     <VoiceAvatar
                                         seed={currentVoice.id}
@@ -88,46 +95,33 @@ export function VoiceSelector() {
                                     <span className="truncate text-sm font-medium">
                                         {currentVoice.name}
                                         {currentVoice.category &&
-                                            ` - ${VOICE_CATEGORY_LABELS[currentVoice.category]}`
+                                            ` - ${t(`category.${currentVoice.category}`)}`
                                         }
                                     </span>
                                 </SelectItem>
                             </SelectGroup>
-                            {(customVoices.length > 0 || systemVoices.length > 0) && (
+                            {groups.length > 0 && (
                                 <SelectSeparator />
                             )}
 
                         </>
                     )}
-                    {customVoices.length > 0 && (
-                        <SelectGroup>
-                            <SelectLabel>Team Voices</SelectLabel>
-                            {customVoices.map((v) => (
-                                <SelectItem key={v.id} value={v.id}>
-                                    <VoiceAvatar seed={v.id} name={v.name} />
-                                    <span className="truncate text-sm font-medium">
-                                        {v.name} - {VOICE_CATEGORY_LABELS[v.category]}
-                                    </span>
-                                </SelectItem>
-                            ))}
-                        </SelectGroup>
-                    )}
-                    {customVoices.length > 0 && systemVoices.length > 0 && (
-                        <SelectSeparator />
-                    )}
-                    {systemVoices.length > 0 && (
-                        <SelectGroup>
-                            <SelectLabel>Built-in Voices</SelectLabel>
-                            {systemVoices.map((v) => (
-                                <SelectItem key={v.id} value={v.id}>
-                                    <VoiceAvatar seed={v.id} name={v.name} />
-                                    <span className="truncate text-sm font-medium">
-                                        {v.name} - {VOICE_CATEGORY_LABELS[v.category]}
-                                    </span>
-                                </SelectItem>
-                            ))}
-                        </SelectGroup>
-                    )}
+                    {groups.map((group, index) => (
+                        <Fragment key={group.label}>
+                            {index > 0 && <SelectSeparator />}
+                            <SelectGroup>
+                                <SelectLabel>{group.label}</SelectLabel>
+                                {group.voices.map((v) => (
+                                    <SelectItem key={v.id} value={v.id}>
+                                        <VoiceAvatar seed={v.id} name={v.name} />
+                                        <span className="truncate text-sm font-medium">
+                                            {v.name} - {t(`category.${v.category}`)}
+                                        </span>
+                                    </SelectItem>
+                                ))}
+                            </SelectGroup>
+                        </Fragment>
+                    ))}
                 </SelectContent>
             </Select>
         </Field>

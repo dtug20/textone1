@@ -6,6 +6,7 @@ import { Pause, Play, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { VoiceAvatar } from "@/components/voice-avatar/voice-avatar";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useI18n } from "@/i18n/client";
 
 type VoicePreviewMobileVoice = {
     id?: string;
@@ -22,6 +23,7 @@ export function VoicePreviewMobile({
     text: string;
 }) {
     const isMobile = useIsMobile();
+    const { t } = useI18n();
     const selectedVoiceName = voice?.name ?? null;
     const selectedVoiceSeed = voice?.id ?? null;
 
@@ -124,6 +126,7 @@ export function VoicePreviewMobile({
                         variant="ghost"
                         size="icon"
                         onClick={handleDownload}
+                        aria-label={t("common.download")}
                     >
                         <Download className="size-4" />
                     </Button>
@@ -132,6 +135,7 @@ export function VoicePreviewMobile({
                         size="icon"
                         className="rounded-full"
                         onClick={togglePlayPause}
+                        aria-label={t(isPlaying ? "common.pause" : "tts.playAudio")}
                     >
                         {isPlaying ? (
                             <Pause className="fill-background" />

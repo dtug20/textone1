@@ -8,6 +8,7 @@ import { useMutation } from "@tanstack/react-query";
 
 import { useAppForm } from "@/hooks/use-app-form";
 import { useTRPC } from "@/trpc/client";
+import { useI18n } from "@/i18n/client";
 import { emphasisSchema } from "../data/emphasis";
 import { emotionSchema } from "../data/emotion";
 
@@ -48,6 +49,7 @@ export function TextToSpeechForm({
 }) {
     const trpc = useTRPC();
     const router = useRouter();
+    const { t } = useI18n();
     const createMutation = useMutation(
         trpc.generations.create.mutationOptions({}),
     );
@@ -78,11 +80,11 @@ export function TextToSpeechForm({
                     emotion: value.emotion,
                 });
 
-                toast.success("Audio generated successfully!");
+                toast.success(t("tts.success"));
                 router.push(`/text-to-speech/${data.id}`);
             } catch (error) {
                 const message =
-                    error instanceof Error ? error.message : "Failed to generate audio";
+                    error instanceof Error ? error.message : t("tts.failed");
                 toast.error(message);
             }
         },

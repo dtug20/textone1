@@ -7,19 +7,21 @@ import { Button } from "@/components/ui/button";
 import { DrawerTrigger } from "@/components/ui/drawer";
 import { VoiceAvatar } from "@/components/voice-avatar/voice-avatar";
 import { useTypedAppFormContext } from "@/hooks/use-app-form";
+import { useI18n } from "@/i18n/client";
 
 import { useTTSVoices } from "../contexts/tts-voices-context";
 import { ttsFormOptions } from "./text-to-speech-form";
 
 export function VoiceSelectorButton() {
     const { allVoices } = useTTSVoices();
+    const { t } = useI18n();
 
     const form = useTypedAppFormContext(ttsFormOptions);
     const voiceId = useStore(form.store, (s) => s.values.voiceId);
 
     const currentVoice = allVoices.find((v) => v.id === voiceId) ?? allVoices[0];
 
-    const buttonLabel = currentVoice?.name ?? "Select voice";
+    const buttonLabel = currentVoice?.name ?? t("tts.selectVoice");
 
     return (
         <DrawerTrigger asChild>

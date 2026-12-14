@@ -2,16 +2,22 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import type { QuickAction } from "../data/quick-action";
 import { cn } from "@/lib/utils";
 
-type QuickActionCardProps = QuickAction;
+interface QuickActionCardProps {
+    title: string;
+    description: string;
+    gradient: string;
+    href: string;
+    ctaLabel: string;
+};
 
 export function QuickActionCard({
     title,
     description,
     gradient,
     href,
+    ctaLabel,
 }: QuickActionCardProps) {
     return (
         <div className="flex gap-4 rounded-xl border bg-card p-4 shadow-sm">
@@ -42,7 +48,7 @@ export function QuickActionCard({
                     asChild
                 >
                     <Link href={href}>
-                        Try now
+                        {ctaLabel}
                         <ArrowRight className="size-3.5 ml-1" />
                     </Link>
                 </Button>

@@ -61,14 +61,29 @@ model Voice {
   variant     VoiceVariant
   r2ObjectKey String?
   isWavReference Boolean?
+  isPublic    Boolean       @default(false)
 
   generations Generation[]
+  savedBy     SavedVoice[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([variant])
   @@index([orgId])
+  @@index([isPublic, createdAt])
+}
+
+model SavedVoice {
+  id            String   @id @default(cuid())
+  orgId         String
+  savedByUserId String
+  voiceId       String
+  voice         Voice    @relation(fields: [voiceId], references: [id], onDelete: Cascade)
+  createdAt     DateTime @default(now())
+
+  @@unique([orgId, voiceId])
+  @@index([voiceId])
 }
 
 enum VoicePackStatus {

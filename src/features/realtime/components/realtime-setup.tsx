@@ -1,7 +1,28 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useId, useMemo, useState } from "react";
+import { Check, Copy, KeyRound, Languages, Loader2, Mic, Puzzle } from "lucide-react";
+
 import { Button } from "@/components/ui/button";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import {
+    Select,
+    SelectContent,
+    SelectGroup,
+    SelectItem,
+    SelectLabel,
+    SelectSeparator,
+    SelectTrigger,
+    SelectValue,
+} from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { VoiceAvatar } from "@/components/voice-avatar/voice-avatar";
+import { useI18n } from "@/i18n/client";
+import type { Locale } from "@/i18n/config";
+import { languageLabel } from "@/i18n/languages";
+import { regionLabel } from "@/i18n/regions";
 
 export type RealtimeVoiceOption = {
     id: string;
@@ -9,54 +30,277 @@ export type RealtimeVoiceOption = {
     language: string;
 };
 
+type Mode = "dub" | "transcribe";
+
+const SPEECH_LANGUAGES = ["en", "vi"] as const;
+
+const baseLanguage = (language: string) => language.toLowerCase().split("-")[0] || language.toLowerCase();
+
 export function RealtimeSetup({ voices }: { voices: RealtimeVoiceOption[] }) {
-    const [mode, setMode] = useState("dub");
+    const { t, locale, intlLocale } = useI18n();
+    const cloneId = useId();
+    const [mode, setMode] = useState<Mode>("dub");
     const [source, setSource] = useState("en");
     const [target, setTarget] = useState("vi");
-    const [voiceId, setVoiceId] = useState(voices.find((voice) => voice.language.startsWith("vi"))?.id ?? "");
+    const [voiceId, setVoiceId] = useState(
+        voices.find((voice) => baseLanguage(voice.language) === "vi")?.id ?? voices[0]?.id ?? "",
+    );
     const [cloneVoice, setCloneVoice] = useState(false);
     const [token, setToken] = useState("");
     const [expires, setExpires] = useState("");
     const [error, setError] = useState("");
     const [busy, setBusy] = useState(false);
+    const [copied, setCopied] = useState(false);
+
+    // Every available voice, grouped by language. The dubbing language comes first.
+    const groups = useMemo(() => {
+        const byLanguage = new Map<string, RealtimeVoiceOption[]>();
+        for (const voice of voices) {
+            const code = baseLanguage(voice.language);
+            byLanguage.set(code, [...(byLanguage.get(code) ?? []), voice]);
+        }
+        return [...byLanguage.entries()]
+            .map(([code, items]) => ({
+                code,
+                label: languageLabel(locale, code),
+                voices: [...items].sort((a, b) => a.name.localeCompare(b.name, intlLocale)),
+            }))
+            .sort((a, b) => {
+                if (a.code === target) return -1;
+                if (b.code === target) return 1;
+                return a.label.localeCompare(b.label, intlLocale);
+            });
+    }, [voices, locale, intlLocale, target]);
+
+    const selected = voices.find((voice) => voice.id === voiceId);
+
+    function changeTarget(next: string) {
+        setTarget(next);
+        if (selected && baseLanguage(selected.language) === next) return;
+        const match = voices.find((voice) => baseLanguage(voice.language) === next);
+        if (match) setVoiceId(match.id);
+    }
 
     async function createSession() {
-        setBusy(true); setError(""); setToken("");
+        setBusy(true);
+        setError("");
+        setToken("");
+        setCopied(false);
         try {
             const response = await fetch("/api/realtime/session", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ mode, source, target, voiceId, ...(mode === "dub" ? { cloneVoice } : {}) }),
+                body: JSON.stringify({
+                    mode,
+                    source,
+                    target,
+                    voiceId,
+                    ...(mode === "dub" ? { cloneVoice } : {}),
+                }),
             });
             const result = await response.json();
-            if (!response.ok) throw new Error(result.error || "Không thể tạo phiên");
-            setToken(result.token); setExpires(new Date(result.expires).toLocaleTimeString());
-        } catch (error) { setError(error instanceof Error ? error.message : "Không thể kết nối"); }
-        finally { setBusy(false); }
+            if (!response.ok) throw new Error(result.error || t("realtime.createFailed"));
+            setToken(result.token);
+            setExpires(new Date(result.expires).toLocaleTimeString(intlLocale, { hour: "2-digit", minute: "2-digit" }));
+        } catch (caught) {
+            setError(caught instanceof Error ? caught.message : t("realtime.connectFailed"));
+        } finally {
+            setBusy(false);
+        }
     }
 
-    const field = "mt-2 block w-full rounded-md border bg-background p-3";
-    return <main className="mx-auto w-full max-w-3xl space-y-6 p-6 md:p-10">
-        <div><p className="text-sm text-muted-foreground">TEXTONE · BETA</p><h1 className="mt-2 text-3xl font-semibold">Nghe, chép lời và thuyết minh</h1><p className="mt-3 text-muted-foreground">TexTone đọc phụ đề của video YouTube đang phát, dịch từng câu đủ nghĩa và phát giọng xong trước khi câu nói tiếp theo bắt đầu.</p></div>
-        <section className="space-y-5 rounded-xl border p-6">
-            <label className="block">Chế độ<select className={field} value={mode} onChange={(e) => setMode(e.target.value)}><option value="dub">Dịch và thuyết minh</option><option value="transcribe">Chỉ speech-to-text</option></select></label>
-            <div className="grid gap-4 sm:grid-cols-2"><label>Ngôn ngữ nguồn<select className={field} value={source} onChange={(e) => setSource(e.target.value)}><option value="en">English</option><option value="vi">Tiếng Việt</option></select></label>
-            <label>Ngôn ngữ thuyết minh<select disabled={mode === "transcribe"} className={field} value={target} onChange={(e) => { setTarget(e.target.value); setVoiceId(voices.find((voice) => voice.language.startsWith(e.target.value))?.id ?? ""); }}><option value="vi">Tiếng Việt</option><option value="en">English</option></select></label></div>
-            {mode === "dub" && <label className="block">Giọng đọc<select className={field} value={voiceId} onChange={(e) => setVoiceId(e.target.value)}>{voices.filter((voice) => voice.language.startsWith(target)).map((voice) => <option key={voice.id} value={voice.id}>{voice.name} · {voice.language}</option>)}</select></label>}
-            {mode === "dub" && <div className="space-y-2 rounded-lg border bg-muted/30 p-4">
-                <label className="flex cursor-pointer items-center gap-3 font-medium">
-                    <input type="checkbox" className="size-4 accent-primary" checked={cloneVoice} onChange={(e) => setCloneVoice(e.target.checked)} />
-                    <span>Clone giọng nói của chính người đang nói trong video</span>
-                </label>
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                    <strong>Khuyến cáo:</strong> Chức năng clone giọng trực tiếp từ video hoạt động tốt nhất với <strong>video độc thoại 1 người nói</strong> rõ tiếng (bài giảng, thuyết trình, vlog cá nhân, ít nhạc nền) để giọng dịch giữ ổn định theo đúng tông giọng của diễn giả. Với video hội thoại nhiều người hoặc nhiều tạp âm, nên tắt chức năng này để dùng giọng đọc cố định.
-                </p>
-            </div>}
-            <p className="text-sm text-muted-foreground">Phiên có hiệu lực 15 phút và dùng cài đặt tại thời điểm tạo. Tạo phiên mới sẽ thay thế phiên cũ của tổ chức. Âm thanh chỉ được gửi khi bạn bấm Bắt đầu trong extension. Bật “Lưu hình và bản dịch” trong popup để lưu phần video đã dịch vào thư viện riêng của tổ chức.</p>
-            <Button disabled={busy || (mode === "dub" && !voiceId)} onClick={createSession}>{busy ? "Đang tạo…" : "Tạo mã phiên extension"}</Button>
-            {error && <p role="alert" className="text-destructive">{error}</p>}
-            {token && <div className="space-y-3"><p>Mã hết hạn lúc {expires} hoặc sau 300 đoạn xử lý. Dán lại mã này vào extension rồi bấm Bắt đầu. Mã cũ đã bị thay thế; extension không tự cập nhật mã.</p><textarea aria-label="Mã phiên" readOnly value={token} className={field} rows={3} /><Button variant="outline" onClick={async () => { try { await navigator.clipboard.writeText(token); } catch { setError("Không thể sao chép tự động. Hãy chọn và sao chép mã phiên."); } }}>Sao chép mã</Button></div>}
-        </section>
-        <section className="rounded-xl border p-6"><h2 className="text-lg font-semibold">Kiểm thử với extension 0.9.5</h2><ol className="mt-3 list-decimal space-y-2 pl-5"><li>Tại chrome://extensions, bấm Reload TexTone và kiểm tra popup ghi 0.9.5. Tải lại tab YouTube.</li><li>Tạo mã phiên trên trang này: nguồn English, thuyết minh Tiếng Việt, chế độ Dịch và thuyết minh. Sao chép mã.</li><li>Mở video YouTube công khai có phụ đề tiếng Anh, không phải live. Popup TexTone dùng máy chủ https://textone.id.vn; dán mã rồi bấm Bắt đầu thuyết minh.</li><li>Video chạy khi câu đầu đã có giọng. Mỗi câu dịch phải hết trước khi người nói sang câu sau. Tua hoặc dừng trên YouTube; bấm Dừng trong popup để kết thúc.</li></ol><p className="mt-4 text-sm text-muted-foreground">Chrome 116+. Trình phát YouTube giữ nguyên, không mở tab mới. Nếu video không có phụ đề tiếng Anh, extension chuyển sang nghe âm thanh tab. Đây là đồng bộ theo câu phụ đề, không phải khẩu hình.</p></section>
-    </main>;
+    async function copyToken() {
+        try {
+            await navigator.clipboard.writeText(token);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 2000);
+        } catch {
+            setError(t("realtime.copyFailed"));
+        }
+    }
+
+    const languageSelect = (value: string, onChange: (value: string) => void, disabled = false) => (
+        <Select value={value} onValueChange={onChange} disabled={disabled}>
+            <SelectTrigger className="w-full bg-white">
+                <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+                {SPEECH_LANGUAGES.map((code) => (
+                    <SelectItem key={code} value={code}>
+                        {languageLabel(locale, code)}
+                    </SelectItem>
+                ))}
+            </SelectContent>
+        </Select>
+    );
+
+    return (
+        <div className="mx-auto w-full max-w-5xl space-y-6">
+            <div>
+                <h2 className="text-xl font-semibold tracking-tight lg:text-2xl">{t("realtime.heading")}</h2>
+                <p className="text-sm text-muted-foreground">{t("realtime.subtitle")}</p>
+            </div>
+
+            <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+                <section className="overflow-hidden rounded-xl border bg-background">
+                    <SectionTitle icon={Languages} title={t("realtime.settings")} />
+
+                    <div className="border-b border-dashed p-4">
+                        <Field className="gap-2">
+                            <FieldLabel>{t("realtime.mode")}</FieldLabel>
+                            <ToggleGroup
+                                type="single"
+                                variant="outline"
+                                value={mode}
+                                onValueChange={(value) => value && setMode(value as Mode)}
+                                className="w-full"
+                            >
+                                <ToggleGroupItem value="dub" className="flex-1">
+                                    {t("realtime.modeDub")}
+                                </ToggleGroupItem>
+                                <ToggleGroupItem value="transcribe" className="flex-1">
+                                    {t("realtime.modeTranscribe")}
+                                </ToggleGroupItem>
+                            </ToggleGroup>
+                        </Field>
+                    </div>
+
+                    <div className="grid gap-4 border-b border-dashed p-4 sm:grid-cols-2">
+                        <Field className="gap-2">
+                            <FieldLabel>{t("realtime.source")}</FieldLabel>
+                            {languageSelect(source, setSource)}
+                        </Field>
+                        <Field className="gap-2" data-disabled={mode === "transcribe" || undefined}>
+                            <FieldLabel>{t("realtime.target")}</FieldLabel>
+                            {languageSelect(target, changeTarget, mode === "transcribe")}
+                        </Field>
+                    </div>
+
+                    {mode === "dub" && (
+                        <>
+                            <div className="border-b border-dashed p-4">
+                                <Field className="gap-2">
+                                    <FieldLabel>{t("realtime.voice")}</FieldLabel>
+                                    {groups.length === 0 ? (
+                                        <p className="text-sm text-muted-foreground">{t("realtime.noVoices")}</p>
+                                    ) : (
+                                        <Select value={voiceId} onValueChange={setVoiceId}>
+                                            <SelectTrigger className="h-auto w-full gap-1 rounded-lg bg-white px-2 py-1">
+                                                <SelectValue>
+                                                    {selected && <VoiceChoice voice={selected} locale={locale} />}
+                                                </SelectValue>
+                                            </SelectTrigger>
+                                            <SelectContent className="max-h-80">
+                                                {groups.map((group, index) => (
+                                                    <Fragment key={group.code}>
+                                                        {index > 0 && <SelectSeparator />}
+                                                        <SelectGroup>
+                                                            <SelectLabel>
+                                                                {group.label} · {group.voices.length}
+                                                            </SelectLabel>
+                                                            {group.voices.map((voice) => (
+                                                                <SelectItem key={voice.id} value={voice.id}>
+                                                                    <VoiceChoice voice={voice} locale={locale} />
+                                                                </SelectItem>
+                                                            ))}
+                                                        </SelectGroup>
+                                                    </Fragment>
+                                                ))}
+                                            </SelectContent>
+                                        </Select>
+                                    )}
+                                </Field>
+                            </div>
+
+                            <div className="flex items-start justify-between gap-4 p-4">
+                                <div className="space-y-1">
+                                    <label htmlFor={cloneId} className="flex items-center gap-2 text-sm font-medium">
+                                        <Mic className="size-4 text-muted-foreground" />
+                                        {t("realtime.clone")}
+                                    </label>
+                                    <p className="text-xs leading-relaxed text-muted-foreground">
+                                        {t("realtime.cloneHint")}
+                                    </p>
+                                </div>
+                                <Switch
+                                    id={cloneId}
+                                    checked={cloneVoice}
+                                    onCheckedChange={setCloneVoice}
+                                    className="mt-0.5"
+                                />
+                            </div>
+                        </>
+                    )}
+                </section>
+
+                <aside className="overflow-hidden rounded-xl border bg-background lg:sticky lg:top-0">
+                    <SectionTitle icon={KeyRound} title={t("realtime.tokenLabel")} />
+
+                    <div className="space-y-4 p-4">
+                        {token ? (
+                            <Field className="gap-2">
+                                <div className="flex gap-2">
+                                    <Input
+                                        readOnly
+                                        value={token}
+                                        aria-label={t("realtime.tokenLabel")}
+                                        onFocus={(event) => event.currentTarget.select()}
+                                        className="bg-white font-mono text-xs"
+                                    />
+                                    <Button
+                                        variant="outline"
+                                        size="icon"
+                                        onClick={copyToken}
+                                        aria-label={t("realtime.copy")}
+                                    >
+                                        {copied ? <Check /> : <Copy />}
+                                    </Button>
+                                </div>
+                                <FieldDescription>{t("realtime.tokenReady", { time: expires })}</FieldDescription>
+                            </Field>
+                        ) : (
+                            <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed px-4 py-8 text-center">
+                                <div className="rounded-full bg-muted p-3">
+                                    <Puzzle className="size-5 text-muted-foreground" />
+                                </div>
+                                <p className="max-w-60 text-sm text-muted-foreground">{t("realtime.tokenEmpty")}</p>
+                            </div>
+                        )}
+
+                        <Button
+                            className="w-full"
+                            disabled={busy || (mode === "dub" && !voiceId)}
+                            onClick={createSession}
+                        >
+                            {busy && <Loader2 className="animate-spin" />}
+                            {busy ? t("realtime.creating") : token ? t("realtime.recreate") : t("realtime.create")}
+                        </Button>
+                        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+                    </div>
+                </aside>
+            </div>
+        </div>
+    );
+}
+
+function SectionTitle({ icon: Icon, title }: { icon: typeof Languages; title: string }) {
+    return (
+        <div className="flex items-center gap-2 border-b px-4 py-3">
+            <Icon className="size-4 text-muted-foreground" />
+            <h3 className="text-sm font-semibold tracking-tight">{title}</h3>
+        </div>
+    );
+}
+
+function VoiceChoice({ voice, locale }: { voice: RealtimeVoiceOption; locale: Locale }) {
+    const regionCode = voice.language.split("-")[1];
+    const region = regionCode ? regionLabel(locale, regionCode.toUpperCase()) : "";
+
+    return (
+        <>
+            <VoiceAvatar seed={voice.id} name={voice.name} className="ring-2 ring-white" />
+            <span className="truncate text-sm font-medium tracking-tight">{voice.name}</span>
+            {region && <span className="shrink-0 text-xs text-muted-foreground">{region}</span>}
+        </>
+    );
 }

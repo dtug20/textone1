@@ -88,14 +88,14 @@ export function useWaveSurfer({
 
         ws.on("error", (error) => {
             if (destroyed) return;
-            setError("Không tải được âm thanh. Vui lòng kiểm tra kết nối hoặc thử tải lại trang.");
+            setError("load-failed");
             console.error("WaveSurfer error:", error);
             onError?.(new Error(String(error)));
         });
 
         ws.load(url).catch((error) => {
             if (destroyed) return;
-            setError("Không tải được âm thanh. Vui lòng kiểm tra kết nối hoặc thử tải lại trang.");
+            setError("load-failed");
             console.error("Wavesurfer load error", error);
             onError?.(new Error(String(error)));
         });

@@ -11,6 +11,7 @@ type TTSVoiceItem =
 
 interface TTSVoicesContextValue {
     customVoices: TTSVoiceItem[];
+    savedVoices: TTSVoiceItem[];
     systemVoices: TTSVoiceItem[];
     allVoices: TTSVoiceItem[];
 };
@@ -29,6 +30,20 @@ export function TTSVoicesProvider({
             {children}
         </TTSVoicesContext.Provider>
     );
+};
+
+export function groupTTSVoices(voices: {
+    custom: TTSVoiceItem[];
+    saved: TTSVoiceItem[];
+    system: TTSVoiceItem[];
+}): TTSVoicesContextValue {
+    const savedVoices = voices.saved.filter((voice) => voice.variant === "CUSTOM");
+    return {
+        customVoices: voices.custom,
+        savedVoices,
+        systemVoices: voices.system,
+        allVoices: [...voices.custom, ...savedVoices, ...voices.system],
+    };
 };
 
 export function useTTSVoices() {

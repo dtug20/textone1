@@ -1,9 +1,11 @@
 import { VoicesLayout } from "@/features/voices/views/voices-layout"
+import { getI18n } from "@/i18n/server";
 
-export default function Layout({
+export default async function Layout({
     children
 }: {
     children: React.ReactNode
 }) {
-    return <VoicesLayout>{children}</VoicesLayout>
+    const { t } = await getI18n();
+    return <VoicesLayout title={t("nav.myVoices")}>{children}</VoicesLayout>
 }

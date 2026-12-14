@@ -6,12 +6,14 @@ import { Coins } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
+import { useI18n } from "@/i18n/client";
 
 import { TEXT_MAX_LENGTH, COST_PER_UNIT } from "../../text-to-speech/data/constants";
 
 export function TextInputPanel() {
     const [text, setText] = useState("");
     const router = useRouter();
+    const { t, intlLocale } = useI18n();
 
     const handleGenerate = () => {
         const trimmed = text.trim();
@@ -26,7 +28,7 @@ export function TextInputPanel() {
             <div className="rounded-[20px] bg-[#F9F9F9] p-1">
                 <div className="space-y-4 rounded-2xl bg-white p-4 drop-shadow-xs">
                     <Textarea
-                        placeholder="Start typing or paste text here..."
+                        placeholder={t("dashboard.placeholder")}
                         className="min-h-35 resize-none border-0 bg-transparent p-0 shadow-none focus-visible:ring-0"
                         value={text}
                         onChange={(e) => setText(e.target.value)}
@@ -38,19 +40,19 @@ export function TextInputPanel() {
                             <Coins className="size-3 text-chart-5" />
                             <span className="text-xs text-chart-5">
                                 {text.length === 0 ? (
-                                    "Start typing to estimate characters"
+                                    t("dashboard.estimateHint")
                                 ) : (
                                     <>
                                         <span className="tabular-nums">
                                             ${(text.length * COST_PER_UNIT).toFixed(4)}
                                         </span>{" "}
-                                        estimated
+                                        {t("common.estimated")}
                                     </>
                                 )}
                             </span>
                         </Badge>
                         <span className="text-xs text-muted-foreground">
-                            {text.length.toLocaleString()} / {TEXT_MAX_LENGTH.toLocaleString()} characters
+                            {text.length.toLocaleString(intlLocale)} / {TEXT_MAX_LENGTH.toLocaleString(intlLocale)} {t("common.characters")}
                         </span>
                     </div>
                 </div>
@@ -62,7 +64,7 @@ export function TextInputPanel() {
                         disabled={!text.trim()}
                         onClick={handleGenerate}
                     >
-                        Generate speech
+                        {t("tts.generate")}
                     </Button>
 
                 </div>

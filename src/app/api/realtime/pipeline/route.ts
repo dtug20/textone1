@@ -27,7 +27,7 @@ export async function POST(request: Request) {
     // Millisecond lease identity changes on every renewal; cleanup is compare-and-set.
     const until = action === 'release' ? new Date() : new Date(Date.now() + 120_000 + Math.floor(Math.random() * 1000));
     const voice = action === 'acquire' && session.mode === 'dub'
-        ? await prisma.voice.findFirst({ where: { id: session.voiceId, OR: [{ variant: 'SYSTEM' }, { variant: 'CUSTOM', orgId: session.orgId }] }, select: { r2ObjectKey: true } }) : null;
+        ? await prisma.voice.findFirst({ where: { id: session.voiceId, OR: [{ variant: 'SYSTEM' }, { variant: 'CUSTOM', orgId: session.orgId }, { variant: 'CUSTOM', isPublic: true, savedBy: { some: { orgId: session.orgId } } }] }, select: { r2ObjectKey: true } }) : null;
     if (action === 'acquire' && session.mode === 'dub' && !voice) return Response.json({ error: 'Voice unavailable' }, { status: 404 });
     const updated = await prisma.realtimeSession.updateMany({
         where: { id: session.id, orgId: session.orgId, expiresAt: { gt: new Date() },

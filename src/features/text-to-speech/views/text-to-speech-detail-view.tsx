@@ -8,7 +8,7 @@ import {
     TextToSpeechForm,
     type TTSFormValues
 } from "../components/text-to-speech-form";
-import { TTSVoicesProvider } from "../contexts/tts-voices-context";
+import { TTSVoicesProvider, groupTTSVoices } from "../contexts/tts-voices-context";
 import { VoicePreviewPanel } from "../components/voice-preview-panel";
 import { VoicePreviewMobile } from "../components/voice-preview-mobile";
 import { storedEmphasis } from "../data/emphasis";
@@ -33,8 +33,8 @@ export function TextToSpeechDetailView({
     });
 
     const data = generationQuery.data;
-    const { custom: customVoices, system: systemVoices } = voicesQuery.data;
-    const allVoices = [...customVoices, ...systemVoices];
+    const voiceGroups = groupTTSVoices(voicesQuery.data);
+    const { allVoices } = voiceGroups;
 
     const fallbackVoice = allVoices[0]?.id ?? "";
 
@@ -65,7 +65,7 @@ export function TextToSpeechDetailView({
     };
 
     return (
-        <TTSVoicesProvider value={{ customVoices, systemVoices, allVoices }}>
+        <TTSVoicesProvider value={voiceGroups}>
             <TextToSpeechForm key={generationId} defaultValues={defaultValues}>
                 <div className="flex min-h-0 flex-1 overflow-hidden">
                     <div className="flex min-h-0 flex-1 flex-col">

@@ -10,6 +10,7 @@ import { VoiceAvatar } from "@/components/voice-avatar/voice-avatar";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useI18n } from "@/i18n/client";
 
 import { useWaveSurfer } from "../hooks/use-wavesurfer";
 
@@ -35,6 +36,7 @@ export function VoicePreviewPanel({
     const selectedVoiceName = voice?.name ?? null;
     const selectedVoiceSeed = voice?.id ?? null;
     const isMobile = useIsMobile();
+    const { t } = useI18n();
 
     const {
         containerRef,
@@ -76,13 +78,13 @@ export function VoicePreviewPanel({
         <div className="h-full gap-8 flex-col border-t hidden flex-1 lg:flex">
             {/* Header */}
             <div className="p-6 pb-0">
-                <h3 className="font-semibold text-foreground">Voice preview</h3>
+                <h3 className="font-semibold text-foreground">{t("tts.previewTitle")}</h3>
             </div>
             {/* Content */}
             <div className="relative flex flex-1 items-center justify-center">
                 {error && (
                     <p role="alert" className="p-6 text-center text-sm text-destructive">
-                        {error}
+                        {t("tts.audioLoadError")}
                     </p>
                 )}
                 {!isReady && !error && (
@@ -92,7 +94,7 @@ export function VoicePreviewPanel({
                             className="gap-2 bg-background/90 px-3 py-1.5 text-sm text-muted-foreground shadow-sm"
                         >
                             <Spinner className="size-4" />
-                            <span>Loading audio...</span>
+                            <span>{t("tts.loadingAudio")}</span>
                         </Badge>
                     </div>
                 )}
@@ -153,7 +155,7 @@ export function VoicePreviewPanel({
                             className="rounded-full"
                             onClick={togglePlayPause}
                             disabled={!isReady}
-                            aria-label={isPlaying ? "Tạm dừng" : "Phát âm thanh"}
+                            aria-label={t(isPlaying ? "common.pause" : "tts.playAudio")}
                         >
                             {isPlaying ? (
                                 <Pause className="fill-background" />
@@ -183,7 +185,7 @@ export function VoicePreviewPanel({
                             disabled={isDownloading}
                         >
                             <Download className="size-4" />
-                            Download
+                            {t("common.download")}
                         </Button>
                     </div>
                 </div>
