@@ -5,6 +5,7 @@ import { Headphones, ThumbsUp } from "lucide-react";
 import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
+import { CreditBalanceBadge } from "@/features/billing/components/credit-balance-badge";
 import { useI18n } from "@/i18n/client";
 
 export function DashboardHeader() {
@@ -22,6 +23,7 @@ export function DashboardHeader() {
                 </h1>
             </div>
             <div className="lg:flex items-center gap-3 hidden">
+                <CreditBalanceBadge />
                 <Button variant="outline" size="sm" asChild>
                     <Link href="mailto:dtug204@gmail.com">
                         <ThumbsUp />

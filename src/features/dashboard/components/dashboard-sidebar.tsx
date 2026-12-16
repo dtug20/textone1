@@ -29,11 +29,11 @@ import {
     Home,
     LayoutGrid,
     AudioLines,
+    Coins,
     Compass,
     Volume2,
     Settings,
     Headphones,
-    Video,
     type LucideIcon
 } from "lucide-react";
 import Link from "next/link";
@@ -135,11 +135,6 @@ export function DashboardSidebar() {
             icon: Headphones
         },
         {
-            title: t("nav.videos"),
-            url: "/videos",
-            icon: Video
-        },
-        {
             title: t("nav.voiceCloning"),
             icon: Volume2,
             onClick: () => setVoiceDialogOpen(true),
@@ -147,6 +142,11 @@ export function DashboardSidebar() {
     ];
 
     const othersMenuItems: MenuItem[] = [
+        {
+            title: t("nav.billing"),
+            url: "/billing",
+            icon: Coins,
+        },
         {
             title: t("nav.settings"),
             icon: Settings,

@@ -6,7 +6,8 @@ const isPublicRoute = createRouteMatcher([
     "/sign-up(.*)",
     "/voice-packs(.*)",
     "/voice_packs.py",
-    "/api/voice-packs(.*)"
+    "/api/voice-packs(.*)",
+    "/api/polar/webhook",
 ]);
 
 const isOrgSelectionRoute = createRouteMatcher([
@@ -15,7 +16,7 @@ const isOrgSelectionRoute = createRouteMatcher([
 
 export default clerkMiddleware(async (auth, req) => {
     // Extension chunks authenticate with a short-lived, signed session capability.
-    if (/^\/api\/realtime\/(?:chunk|ready|pipeline|videos(?:\/[^/]+\/segments)?)$/.test(req.nextUrl.pathname)) return NextResponse.next();
+    if (/^\/api\/realtime\/(?:chunk|ready|pipeline)$/.test(req.nextUrl.pathname)) return NextResponse.next();
     const { userId, orgId } = await auth();
 
     // Allow public routes
@@ -45,8 +46,8 @@ export default clerkMiddleware(async (auth, req) => {
 
 export const config = {
     matcher: [
-        // Skip Next.js internals and all static files, unless found in search params
-        '/((?!_next|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)',
+        // Skip Next.js and Vercel internals and all static files, unless found in search params
+        '/((?!_next|_vercel|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)',
         // Always run for API routes
         '/(api|trpc)(.*)',
     ],

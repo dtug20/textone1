@@ -39,6 +39,14 @@ function harness(language) {
     '@/features/text-to-speech/data/emotion': { emotionSchema: z.enum(['default', 'happy', 'sad']) },
     '@/lib/emotional-tts': {},
     '@/lib/tts-request-quota': { reserveTtsRequest: async () => true },
+    '@/lib/polar': {
+      InsufficientCreditsError: class extends Error {},
+      assertSufficientCredits: async () => ({ enforced: false, balance: Infinity }),
+      recordCreditUsage: async () => {},
+    },
+    '@/features/billing/data/credits': {
+      ttsTokensForText: text => text.trim().length * 3,
+    },
     '../init': { createTRPCRouter: value => value, orgProcedure: procedure },
   };
   const exports = {};
