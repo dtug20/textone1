@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 const isPublicRoute = createRouteMatcher([
     "/sign-in(.*)",
     "/sign-up(.*)",
+    "/billing/return(.*)",
     "/voice-packs(.*)",
     "/voice_packs.py",
     "/api/voice-packs(.*)",

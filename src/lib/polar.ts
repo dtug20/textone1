@@ -3,6 +3,7 @@ import { env } from "@/lib/env";
 import {
     CREDIT_EVENT_NAME,
     TOPUP_PACKS,
+    computeOrgCreditSummary,
     tokensToDollars,
     type TopUpPackId,
 } from "@/features/billing/data/credits";
@@ -141,6 +142,27 @@ export function getPolarClient() {
     return cachedClient;
 }
 
+const METER_HISTORY_START_ISO = "2024-01-01T00:00:00.000Z";
+
+async function getMeterConsumedUnits(
+    polar: ReturnType<typeof createPolar>,
+    meterId: string,
+    orgId: string,
+): Promise<number> {
+    try {
+        const endTimestamp = new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString();
+        const quantities = await polar.meters.quantities(meterId, {
+            external_customer_id: orgId,
+            start_timestamp: METER_HISTORY_START_ISO,
+            end_timestamp: endTimestamp,
+            interval: "year",
+        });
+        return Math.max(0, Math.floor(quantities.total ?? 0));
+    } catch {
+        return 0;
+    }
+}
+
 export async function getOrgCreditBalance(orgId: string): Promise<OrgCreditBalance> {
     const config = polarBillingConfig();
     if (!config.enabled || !config.meterId) {
@@ -156,10 +178,17 @@ export async function getOrgCreditBalance(orgId: string): Promise<OrgCreditBalan
     try {
         const state = await polar.customers.getStateExternal(orgId);
         const meter = state.active_meters.find((m) => m.meter_id === config.meterId);
-        const rawBalance = Math.max(0, Math.floor(meter?.balance ?? 0));
-        const rawCredited = Math.floor(meter?.credited_units ?? 0);
-        const rawConsumed = Math.floor(meter?.consumed_units ?? 0);
-        const reconciled = reconcilePendingBalance(orgId, rawCredited, rawConsumed, rawBalance);
+        const polarCredited = Math.floor(meter?.credited_units ?? 0);
+        const polarConsumed = meter
+            ? Math.floor(meter.consumed_units ?? 0)
+            : await getMeterConsumedUnits(polar, config.meterId, orgId);
+        const summary = computeOrgCreditSummary(polarCredited, polarConsumed);
+        const reconciled = reconcilePendingBalance(
+            orgId,
+            summary.creditedUnits,
+            summary.consumedUnits,
+            summary.balance,
+        );
         return {
             balance: reconciled.balance,
             balanceDollars: tokensToDollars(reconciled.balance),
@@ -169,11 +198,19 @@ export async function getOrgCreditBalance(orgId: string): Promise<OrgCreditBalan
         };
     } catch (error) {
         if (error instanceof errors.ResourceNotFound) {
+            const polarConsumed = await getMeterConsumedUnits(polar, config.meterId, orgId);
+            const summary = computeOrgCreditSummary(0, polarConsumed);
+            const reconciled = reconcilePendingBalance(
+                orgId,
+                summary.creditedUnits,
+                summary.consumedUnits,
+                summary.balance,
+            );
             return {
-                balance: 0,
-                balanceDollars: 0,
-                creditedUnits: 0,
-                consumedUnits: 0,
+                balance: reconciled.balance,
+                balanceDollars: tokensToDollars(reconciled.balance),
+                creditedUnits: reconciled.creditedUnits,
+                consumedUnits: reconciled.consumedUnits,
                 hasCustomer: false,
             };
         }
@@ -224,6 +261,49 @@ export async function recordCreditUsage(params: {
     trackPendingDeduction(params.orgId, params.referenceId, roundedTokens);
 }
 
+export interface CheckoutConfirmation {
+    id: string;
+    status: "open" | "expired" | "confirmed" | "succeeded" | "failed";
+    tokens: number;
+    dollars: number;
+}
+
+export async function getCheckoutConfirmation(
+    orgId: string,
+    checkoutId: string,
+): Promise<CheckoutConfirmation | null> {
+    const config = polarBillingConfig();
+    if (!config.enabled || !checkoutId) return null;
+    const polar = getPolarClient();
+    try {
+        const checkout = await polar.checkouts.get(checkoutId);
+        const metaOrgId = typeof checkout.metadata?.org_id === "string" ? checkout.metadata.org_id : null;
+        const belongsToOrg =
+            checkout.external_customer_id === orgId ||
+            metaOrgId === orgId;
+        if (!belongsToOrg) return null;
+
+        const metaTokens = Number(checkout.metadata?.tokens);
+        const matchedPack = config.packs.find(
+            (p) => p.productId === checkout.product_id || p.id === checkout.metadata?.pack_id,
+        );
+        const tokens = Number.isFinite(metaTokens) && metaTokens > 0
+            ? Math.round(metaTokens)
+            : matchedPack
+                ? matchedPack.tokens
+                : Math.round(((checkout.amount ?? 0) / 100) * 100_000);
+
+        return {
+            id: checkout.id,
+            status: checkout.status,
+            tokens,
+            dollars: tokensToDollars(tokens),
+        };
+    } catch {
+        return null;
+    }
+}
+
 export async function createTopUpCheckout(params: {
     orgId: string;
     packId: TopUpPackId;
@@ -242,7 +322,7 @@ export async function createTopUpCheckout(params: {
         throw new Error(`Top-up pack "${params.packId}" is not configured.`);
     }
     const origin = params.origin.replace(/\/$/, "");
-    const returnPath = params.returnPath && params.returnPath.startsWith("/") ? params.returnPath : "/billing";
+    const returnPath = params.returnPath && params.returnPath.startsWith("/") ? params.returnPath : "/billing/return";
     const polar = getPolarClient();
     const checkout = await polar.checkouts.create({
         products: [pack.productId],
@@ -250,7 +330,7 @@ export async function createTopUpCheckout(params: {
         customer_email: params.customerEmail || undefined,
         customer_name: params.customerName || undefined,
         customer_ip_address: params.ipAddress || undefined,
-        success_url: `${origin}/billing?checkout=success&checkout_id={CHECKOUT_ID}`,
+        success_url: `${origin}/billing/return?checkout=success&checkout_id={CHECKOUT_ID}`,
         return_url: `${origin}${returnPath}`,
         metadata: {
             org_id: params.orgId,
@@ -274,7 +354,7 @@ export async function createCustomerPortalSession(params: {
     const polar = getPolarClient();
     const session = await polar.customerSessions.create({
         external_customer_id: params.orgId,
-        return_url: `${origin}/billing`,
+        return_url: `${origin}/billing/return`,
     });
     return { url: session.customer_portal_url };
 }

@@ -31,6 +31,7 @@ import {
     TEXT_MAX_LENGTH,
     COST_PER_UNIT
 } from "@/features/text-to-speech/data/constants";
+import { formatBalanceUsd } from "@/features/billing/data/credits";
 import { ttsFormOptions } from "./text-to-speech-form";
 import { GenerateButton } from "./generate-button";
 import { PromptSuggestions } from "./prompt-suggestion";
@@ -500,7 +501,7 @@ export function TextInputPanel({ pitchEnabled }: { pitchEnabled: boolean }) {
                             <Coins className="size-3 text-chart-5" />
                             <span className="text-xs">
                                 <span className="tabular-nums">
-                                    ${(text.length * COST_PER_UNIT).toFixed(4)}
+                                    {formatBalanceUsd(text.length * COST_PER_UNIT)}
                                 </span>&nbsp;
                                 {t("common.estimated")}
                             </span>
