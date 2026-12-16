@@ -20,7 +20,16 @@ import {
 import { EMOTIONAL_TEXT_MAX_LENGTH, emotionSchema } from "@/features/text-to-speech/data/emotion";
 import { emotionalTtsConfig, generateEmotionalAudio } from "@/lib/emotional-tts";
 import { reserveTtsRequest } from "@/lib/tts-request-quota";
+import { assertSufficientCredits, InsufficientCreditsError, recordCreditUsage } from "@/lib/polar";
+import { ttsTokensForText } from "@/features/billing/data/credits";
 import { createTRPCRouter, orgProcedure } from "../init";
+
+function createGenerationId(): string {
+    const time = Date.now().toString(36);
+    const randA = Math.random().toString(36).slice(2, 10);
+    const randB = Math.random().toString(36).slice(2, 10);
+    return `gen_${time}${randA}${randB}`;
+}
 
 export const generationsRouter = createTRPCRouter({
     capabilities: orgProcedure.query(() => ({ emotionalTts: Boolean(emotionalTtsConfig()) })),
@@ -131,22 +140,29 @@ export const generationsRouter = createTRPCRouter({
             if (emphases.some((item) => item.mode === "pitch") && !prosodyPitchEnabled) {
                 throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Chỉnh cao độ chưa được bật trên máy chủ này." });
             }
-            const voice = await prisma.voice.findUnique({
-                where: {
-                    id: input.voiceId,
-                    OR: [
-                        { variant: "SYSTEM" },
-                        { variant: "CUSTOM", orgId: ctx.orgId, },
-                        { variant: "CUSTOM", isPublic: true, savedBy: { some: { orgId: ctx.orgId } } },
-                    ],
-                },
-                select: {
-                    id: true,
-                    name: true,
-                    r2ObjectKey: true,
-                    language: true,
-                },
-            });
+            const requiredTokens = ttsTokensForText(input.text);
+            const [voice, reserved, creditCheck] = await Promise.all([
+                prisma.voice.findUnique({
+                    where: {
+                        id: input.voiceId,
+                        OR: [
+                            { variant: "SYSTEM" },
+                            { variant: "CUSTOM", orgId: ctx.orgId, },
+                            { variant: "CUSTOM", isPublic: true, savedBy: { some: { orgId: ctx.orgId } } },
+                        ],
+                    },
+                    select: {
+                        id: true,
+                        name: true,
+                        r2ObjectKey: true,
+                        language: true,
+                    },
+                }),
+                reserveTtsRequest(ctx.orgId),
+                assertSufficientCredits(ctx.orgId, requiredTokens)
+                    .then(() => ({ ok: true as const }))
+                    .catch((error: unknown) => ({ ok: false as const, error })),
+            ]);
 
             if (!voice) throw new TRPCError({
                 code: "NOT_FOUND",
@@ -160,8 +176,15 @@ export const generationsRouter = createTRPCRouter({
                 });
             }
 
-            if (!await reserveTtsRequest(ctx.orgId)) {
+            if (!reserved) {
                 throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Too many TTS requests. Please try again shortly." });
+            }
+
+            if (!creditCheck.ok) {
+                if (creditCheck.error instanceof InsufficientCreditsError) {
+                    throw new TRPCError({ code: "PRECONDITION_FAILED", message: creditCheck.error.message });
+                }
+                throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Không thể kiểm tra số dư token trên Polar." });
             }
 
             // ── Language detection (server-side, authoritative) ─────────────
@@ -211,57 +234,53 @@ export const generationsRouter = createTRPCRouter({
             const savedEmphasis = savedEmphases[0] ?? null;
             const storageAt = Date.now();
             let generationId: string | null = null;
-            let r2ObjectKey: string | null = null;
             let uploadMs = 0;
+            const candidateId = createGenerationId();
+            const r2ObjectKey = `generations/orgs/${ctx.orgId}/${candidateId}`;
 
             try {
-                const generation = await prisma.generation.create({
-                    data: {
-                        orgId: ctx.orgId,
-                        text: input.text,
-                        voiceName: voice.name,
-                        voiceId: voice.id,
-                        engine,
-                        detectedLang,
-                        temperature: input.temperature,
-                        topP: input.topP,
-                        topK: input.topK,
-                        repetitionPenalty: input.repetitionPenalty,
-                        prosodySpec: savedEmphases.length > 0 || emotion !== "default" ? {
-                            version: 1,
-                            ...(savedEmphasis && { emphasis: savedEmphasis }),
-                            ...(savedEmphases.length > 0 && { emphases: savedEmphases }),
-                            ...(emotion !== "default" && { emotion }),
-                        } : undefined,
-                    },
-                    select: {
-                        id: true,
-                    },
-                });
+                const uploadAt = Date.now();
+                const [generation] = await Promise.all([
+                    prisma.generation.create({
+                        data: {
+                            id: candidateId,
+                            orgId: ctx.orgId,
+                            text: input.text,
+                            voiceName: voice.name,
+                            voiceId: voice.id,
+                            engine,
+                            detectedLang,
+                            r2ObjectKey,
+                            temperature: input.temperature,
+                            topP: input.topP,
+                            topK: input.topK,
+                            repetitionPenalty: input.repetitionPenalty,
+                            prosodySpec: savedEmphases.length > 0 || emotion !== "default" ? {
+                                version: 1,
+                                ...(savedEmphasis && { emphasis: savedEmphasis }),
+                                ...(savedEmphases.length > 0 && { emphases: savedEmphases }),
+                                ...(emotion !== "default" && { emotion }),
+                            } : undefined,
+                        },
+                        select: {
+                            id: true,
+                        },
+                    }),
+                    uploadAudio({
+                        buffer,
+                        key: r2ObjectKey,
+                    }).then(() => {
+                        uploadMs = Date.now() - uploadAt;
+                    }),
+                ]);
 
                 generationId = generation.id;
-                r2ObjectKey = `generations/orgs/${ctx.orgId}/${generation.id}`;
-
-                const uploadAt = Date.now();
-                await uploadAudio({
-                    buffer,
-                    key: r2ObjectKey,
-                });
-                uploadMs = Date.now() - uploadAt;
-
-                await prisma.generation.update({
-                    where: { id: generationId },
-                    data: { r2ObjectKey },
-                });
-
             } catch {
-                if (generationId) {
-                    await prisma.generation
-                        .delete({
-                            where: { id: generationId },
-                        })
-                        .catch(() => { });
-                }
+                await prisma.generation
+                    .delete({
+                        where: { id: candidateId },
+                    })
+                    .catch(() => { });
 
                 throw new TRPCError({
                     code: "INTERNAL_SERVER_ERROR",
@@ -269,9 +288,19 @@ export const generationsRouter = createTRPCRouter({
                 });
             }
 
-            if (!generationId || !r2ObjectKey) throw new TRPCError({
+            if (!generationId) throw new TRPCError({
                 code: "INTERNAL_SERVER_ERROR",
                 message: "Failed to store generated audio",
+            });
+
+            await recordCreditUsage({
+                orgId: ctx.orgId,
+                tokens: requiredTokens,
+                kind: "tts_generation",
+                referenceId: `tts:${generationId}`,
+                characters: input.text.trim().length,
+            }).catch((error) => {
+                console.error("[polar-usage] tts_generation ingest failed", error);
             });
 
             if (env.TTS_TIMING_ENABLED === "true") {
@@ -410,6 +439,8 @@ async function callViterbox(
     voiceKey: string,
     params: { temperature: number; topP: number; repetitionPenalty: number },
 ): Promise<ArrayBuffer> {
+    const trimmed = text.trim();
+    const splitSentences = trimmed.length > 220 || /[.!?]\s+\S/.test(trimmed);
     const res = await fetch(`${env.VITERBOX_API_URL}/generate`, {
         method: "POST",
         headers: {
@@ -424,11 +455,12 @@ async function callViterbox(
             language: "vi",
             exaggeration: 0.5,
             cfg_weight: 0.5,
-            temperature: Math.min(params.temperature, 1.0),
+            temperature: Math.max(0.1, Math.min(params.temperature, 1.0)),
             top_p: Math.min(params.topP, 1.0),
             repetition_penalty: params.repetitionPenalty,
             sentence_pause_ms: 500,
             crossfade_ms: 50,
+            split_sentences: splitSentences,
         }),
     });
 

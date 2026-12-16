@@ -28,10 +28,21 @@ with image.imports():
     from speech_context import merge_context
 
 
-@app.cls(gpu="L4", scaledown_window=300, volumes={"/models": cache}, secrets=[modal.Secret.from_name("chatterbox-api-key")])
+@app.cls(
+    gpu="L4",
+    region="us-east",
+    min_containers=0,
+    max_containers=2,
+    scaledown_window=30,
+    timeout=120,
+    enable_memory_snapshot=True,
+    experimental_options={"enable_gpu_snapshot": True},
+    volumes={"/models": cache},
+    secrets=[modal.Secret.from_name("chatterbox-api-key")],
+)
 @modal.concurrent(max_inputs=1)
 class SpeechService:
-    @modal.enter()
+    @modal.enter(snap=True)
     def load(self):
         self.lock = threading.Lock()
         self.whisper_model_id = os.environ.get("WHISPER_MODEL", "large-v3-turbo")

@@ -29,7 +29,7 @@ image = (modal.Image.debian_slim(python_version='3.11')
 app = modal.App('textone-pipeline', image=image)
 
 
-@app.function(cpu=2, memory=2048, timeout=1800, scaledown_window=300,
+@app.function(cpu=2, memory=2048, timeout=1800, min_containers=0, max_containers=4, scaledown_window=30,
               secrets=[modal.Secret.from_name('chatterbox-api-key')],
               env={'PIPELINE_APP_URL': 'https://textone.id.vn',
                    'REALTIME_API_URL': 'https://dtug20--resonance-realtime-speechservice-serve.modal.run',

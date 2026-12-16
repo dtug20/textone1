@@ -4,7 +4,7 @@ import { z } from "zod";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import { formOptions } from "@tanstack/react-form";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { useAppForm } from "@/hooks/use-app-form";
 import { useTRPC } from "@/trpc/client";
@@ -48,6 +48,7 @@ export function TextToSpeechForm({
     defaultValues?: TTSFormValues;
 }) {
     const trpc = useTRPC();
+    const queryClient = useQueryClient();
     const router = useRouter();
     const { t } = useI18n();
     const createMutation = useMutation(
@@ -82,6 +83,14 @@ export function TextToSpeechForm({
                     emotion: value.emotion,
                 });
 
+                void Promise.all([
+                    queryClient.invalidateQueries({
+                        queryKey: trpc.billing.getStatus.queryKey(),
+                    }),
+                    queryClient.invalidateQueries({
+                        queryKey: trpc.generations.getAll.queryKey(),
+                    }),
+                ]);
                 toast.success(t("tts.success"));
                 router.push(`/text-to-speech/${data.id}`);
             } catch (error) {
