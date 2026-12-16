@@ -6,10 +6,13 @@ import * as creditsModule from '../../src/features/billing/data/credits.ts';
 import * as webhookModule from '../../src/app/api/polar/webhook/route.ts';
 
 const {
+  FREE_STARTER_CREDITS_DOLLARS,
+  FREE_STARTER_CREDITS_TOKENS,
   TOKENS_PER_DOLLAR,
   TOKENS_PER_REALTIME_SESSION,
   TOKENS_PER_TTS_CHAR,
   TOPUP_PACKS,
+  computeOrgCreditSummary,
   formatBalanceUsd,
   formatUsd,
   tokensToDollars,
@@ -18,13 +21,13 @@ const {
 } = creditsModule.default ?? creditsModule;
 const { POST: webhookPost } = webhookModule.default ?? webhookModule;
 
-test('credit math matches $0.00003/char TTS and $1.00/session extension pricing', () => {
+test('credit math matches $0.003/char TTS and $1.00/session extension pricing', () => {
   assert.equal(TOKENS_PER_DOLLAR, 100_000);
-  assert.equal(TOKENS_PER_TTS_CHAR, 3);
+  assert.equal(TOKENS_PER_TTS_CHAR, 300);
   assert.equal(TOKENS_PER_REALTIME_SESSION, 100_000);
   assert.equal(tokensToDollars(TOKENS_PER_REALTIME_SESSION), 1);
-  assert.equal(ttsTokensForText('  Hello world  '), 33);
-  assert.equal(tokensToDollars(ttsTokensForText('a'.repeat(1000))), 0.03);
+  assert.equal(ttsTokensForText('  Hello world  '), 3300);
+  assert.equal(tokensToDollars(ttsTokensForText('a'.repeat(1000))), 3);
   assert.equal(formatUsd(5), '$5.00');
   assert.equal(formatUsd(0.0003), '$0.0003');
   assert.equal(formatBalanceUsd(10), '$10.00');
@@ -39,6 +42,33 @@ test('credit math matches $0.00003/char TTS and $1.00/session extension pricing'
     [10, 1_000_000],
     [25, 2_500_000],
   ]);
+});
+
+test('new accounts start with $15 free starter credit and deduct accurately before and after top-ups', () => {
+  assert.equal(FREE_STARTER_CREDITS_DOLLARS, 15);
+  assert.equal(FREE_STARTER_CREDITS_TOKENS, 1_500_000);
+  assert.deepEqual(computeOrgCreditSummary(0, 0), {
+    creditedUnits: 1_500_000,
+    consumedUnits: 0,
+    balance: 1_500_000,
+  });
+  assert.deepEqual(computeOrgCreditSummary(0, 300_000), {
+    creditedUnits: 1_500_000,
+    consumedUnits: 300_000,
+    balance: 1_200_000,
+  });
+  // Spent $14 of starter credit, then topped up $5 => $6 left
+  assert.deepEqual(computeOrgCreditSummary(500_000, 1_400_000), {
+    creditedUnits: 2_000_000,
+    consumedUnits: 1_400_000,
+    balance: 600_000,
+  });
+  // Over-consumption clamps remaining balance to 0
+  assert.deepEqual(computeOrgCreditSummary(0, 1_600_000), {
+    creditedUnits: 1_500_000,
+    consumedUnits: 1_600_000,
+    balance: 0,
+  });
 });
 
 function signWebhook(secret, id, timestamp, body) {
@@ -99,8 +129,9 @@ test('Polar webhook verifies Standard Webhooks signatures, deduplicates retries,
   }
 });
 
-test('Polar webhook route is exempted from Clerk auth redirects in proxy.ts', () => {
+test('Polar webhook and checkout return routes are exempted from Clerk auth redirects in proxy.ts', () => {
   const proxySource = readFileSync(new URL('../../src/proxy.ts', import.meta.url), 'utf8');
   assert.match(proxySource, /"\/api\/polar\/webhook"/);
+  assert.match(proxySource, /"\/billing\/return\(\.\*\)"/);
 });
 

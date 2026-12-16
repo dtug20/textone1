@@ -21,11 +21,14 @@ export default async function BillingPage({
 
     const params = await searchParams;
     const checkoutSucceeded = params.checkout === "success";
+    const checkoutId = typeof params.checkout_id === "string" && params.checkout_id.trim()
+        ? params.checkout_id.trim()
+        : undefined;
 
     return (
         <div className="flex h-full min-h-0 flex-col overflow-hidden">
             <PageHeader title={t("nav.billing")} />
-            <BillingView checkoutSucceeded={checkoutSucceeded} />
+            <BillingView checkoutSucceeded={checkoutSucceeded} checkoutId={checkoutId} />
         </div>
     );
 }

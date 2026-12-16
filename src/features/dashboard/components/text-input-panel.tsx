@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n/client";
 
 import { TEXT_MAX_LENGTH, COST_PER_UNIT } from "../../text-to-speech/data/constants";
+import { formatBalanceUsd } from "@/features/billing/data/credits";
 
 export function TextInputPanel() {
     const [text, setText] = useState("");
@@ -44,7 +45,7 @@ export function TextInputPanel() {
                                 ) : (
                                     <>
                                         <span className="tabular-nums">
-                                            ${(text.length * COST_PER_UNIT).toFixed(4)}
+                                            {formatBalanceUsd(text.length * COST_PER_UNIT)}
                                         </span>{" "}
                                         {t("common.estimated")}
                                     </>

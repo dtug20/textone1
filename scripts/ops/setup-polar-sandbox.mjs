@@ -7,7 +7,7 @@
  *
  * Pricing:
  *   $1.00 = 100,000 tokens
- *   Web TTS = 3 tokens / character ($0.00003 / char)
+ *   Web TTS = 300 tokens / character ($0.003 / char)
  *   Extension Realtime session = 100,000 tokens / session ($1.00 / session)
  */
 import 'dotenv/config';

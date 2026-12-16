@@ -4,11 +4,14 @@ import { COST_PER_UNIT } from "@/features/text-to-speech/data/constants";
 /**
  * Prepaid credit unit system:
  * - $1.00 = 100,000 tokens
- * - Web TTS = 3 tokens / character ($0.00003 / char, matching COST_PER_UNIT)
+ * - New accounts start with $15.00 (1,500,000 tokens) free starter credit
+ * - Web TTS = 300 tokens / character ($0.003 / char, matching COST_PER_UNIT)
  * - Extension Realtime session = 100,000 tokens / session ($1.00 / session)
  */
 export const TOKENS_PER_DOLLAR = 100_000;
-export const TOKENS_PER_TTS_CHAR = Math.round(COST_PER_UNIT * TOKENS_PER_DOLLAR); // 3
+export const FREE_STARTER_CREDITS_DOLLARS = 15;
+export const FREE_STARTER_CREDITS_TOKENS = FREE_STARTER_CREDITS_DOLLARS * TOKENS_PER_DOLLAR; // 1,500,000 ($15.00)
+export const TOKENS_PER_TTS_CHAR = Math.round(COST_PER_UNIT * TOKENS_PER_DOLLAR); // 300
 export const TOKENS_PER_REALTIME_SESSION = TOKENS_PER_DOLLAR; // 100,000 ($1.00)
 export const CREDIT_EVENT_NAME = "credit_usage";
 
@@ -84,6 +87,17 @@ export function formatBalanceUsd(dollars: number): string {
         return `$${safe.toFixed(2)}`;
     }
     return `$${trimmed}`;
+}
+
+export function computeOrgCreditSummary(
+    polarCreditedUnits: number,
+    polarConsumedUnits: number,
+): { creditedUnits: number; consumedUnits: number; balance: number } {
+    const safePolarCredited = Math.max(0, Math.floor(polarCreditedUnits));
+    const consumedUnits = Math.max(0, Math.floor(polarConsumedUnits));
+    const creditedUnits = FREE_STARTER_CREDITS_TOKENS + safePolarCredited;
+    const balance = Math.max(0, creditedUnits - consumedUnits);
+    return { creditedUnits, consumedUnits, balance };
 }
 
 export function usagePercentage(creditedUnits: number, consumedUnits: number): number {
