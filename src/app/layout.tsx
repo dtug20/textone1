@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Inter, Geist_Mono } from "next/font/google";
 import { Toaster } from "@/components/ui/sonner";
 import { NuqsAdapter } from "nuqs/adapters/next/app";
+import { Analytics } from "@vercel/analytics/next";
 import { ClerkProvider } from "@clerk/nextjs";
 import { viVN } from "@clerk/localizations";
 import { TRPCReactProvider } from "@/trpc/client";
@@ -50,6 +51,7 @@ export default async function RootLayout({
               </NuqsAdapter>
             </I18nProvider>
             <Toaster />
+            <Analytics />
           </body>
         </html>
       </TRPCReactProvider>

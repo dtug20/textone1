@@ -70,6 +70,14 @@ function harness(language = 'en', { pitchEnabled = false, legacyService = false,
       },
     },
     '@/lib/tts-request-quota': { reserveTtsRequest: async () => true },
+    '@/lib/polar': {
+      InsufficientCreditsError: class extends Error {},
+      assertSufficientCredits: async () => ({ enforced: false, balance: Infinity }),
+      recordCreditUsage: async () => {},
+    },
+    '@/features/billing/data/credits': {
+      ttsTokensForText: text => text.trim().length * 3,
+    },
     '../init': { createTRPCRouter: value => value, orgProcedure: procedure },
   };
   const exports = {};

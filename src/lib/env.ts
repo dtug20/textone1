@@ -21,6 +21,16 @@ export const env = createEnv({
         // when set; English keeps the Chatterbox endpoint.
         FAST_TTS_API_URL: z.url().optional(),
         FAST_TTS_VOICE_ID: z.string().min(1).optional(),
+        // Polar prepaid credit billing (sandbox or production).
+        POLAR_ACCESS_TOKEN: z.string().min(1).optional(),
+        POLAR_ENVIRONMENT: z.enum(["sandbox", "production"]).optional(),
+        POLAR_SERVER: z.enum(["sandbox", "production"]).optional(),
+        POLAR_WEBHOOK_SECRET: z.string().min(1).optional(),
+        POLAR_CREDIT_METER_ID: z.string().min(1).optional(),
+        POLAR_TOPUP_1_PRODUCT_ID: z.string().min(1).optional(),
+        POLAR_TOPUP_5_PRODUCT_ID: z.string().min(1).optional(),
+        POLAR_TOPUP_10_PRODUCT_ID: z.string().min(1).optional(),
+        POLAR_TOPUP_25_PRODUCT_ID: z.string().min(1).optional(),
     },
     client: {
         NEXT_PUBLIC_R2_PUBLIC_URL: z.string().url(),

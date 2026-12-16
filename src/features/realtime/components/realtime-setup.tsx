@@ -1,6 +1,8 @@
 "use client";
 
 import { Fragment, useId, useMemo, useState } from "react";
+import Link from "next/link";
+import { useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, KeyRound, Languages, Loader2, Mic, Puzzle } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -23,6 +25,7 @@ import { useI18n } from "@/i18n/client";
 import type { Locale } from "@/i18n/config";
 import { languageLabel } from "@/i18n/languages";
 import { regionLabel } from "@/i18n/regions";
+import { useTRPC } from "@/trpc/client";
 
 export type RealtimeVoiceOption = {
     id: string;
@@ -38,6 +41,8 @@ const baseLanguage = (language: string) => language.toLowerCase().split("-")[0] 
 
 export function RealtimeSetup({ voices }: { voices: RealtimeVoiceOption[] }) {
     const { t, locale, intlLocale } = useI18n();
+    const trpc = useTRPC();
+    const queryClient = useQueryClient();
     const cloneId = useId();
     const [mode, setMode] = useState<Mode>("dub");
     const [source, setSource] = useState("en");
@@ -49,6 +54,7 @@ export function RealtimeSetup({ voices }: { voices: RealtimeVoiceOption[] }) {
     const [token, setToken] = useState("");
     const [expires, setExpires] = useState("");
     const [error, setError] = useState("");
+    const [needsTopUp, setNeedsTopUp] = useState(false);
     const [busy, setBusy] = useState(false);
     const [copied, setCopied] = useState(false);
 
@@ -84,6 +90,7 @@ export function RealtimeSetup({ voices }: { voices: RealtimeVoiceOption[] }) {
     async function createSession() {
         setBusy(true);
         setError("");
+        setNeedsTopUp(false);
         setToken("");
         setCopied(false);
         try {
@@ -99,9 +106,17 @@ export function RealtimeSetup({ voices }: { voices: RealtimeVoiceOption[] }) {
                 }),
             });
             const result = await response.json();
-            if (!response.ok) throw new Error(result.error || t("realtime.createFailed"));
+            if (!response.ok) {
+                if (response.status === 402 || result.code === "INSUFFICIENT_CREDITS") {
+                    setNeedsTopUp(true);
+                }
+                throw new Error(result.error || t("realtime.createFailed"));
+            }
             setToken(result.token);
             setExpires(new Date(result.expires).toLocaleTimeString(intlLocale, { hour: "2-digit", minute: "2-digit" }));
+            void queryClient.invalidateQueries({
+                queryKey: trpc.billing.getStatus.queryKey(),
+            });
         } catch (caught) {
             setError(caught instanceof Error ? caught.message : t("realtime.connectFailed"));
         } finally {
@@ -275,7 +290,22 @@ export function RealtimeSetup({ voices }: { voices: RealtimeVoiceOption[] }) {
                             {busy && <Loader2 className="animate-spin" />}
                             {busy ? t("realtime.creating") : token ? t("realtime.recreate") : t("realtime.create")}
                         </Button>
-                        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+                        <div className="flex items-center justify-between text-xs text-muted-foreground">
+                            <span>{t("realtime.sessionCost")}</span>
+                            <Link href="/billing" className="font-medium text-foreground underline-offset-4 hover:underline">
+                                {t("realtime.topUpLink")}
+                            </Link>
+                        </div>
+                        {error && (
+                            <div role="alert" className="space-y-2 text-sm text-destructive">
+                                <p>{error}</p>
+                                {needsTopUp && (
+                                    <Button variant="outline" size="sm" asChild>
+                                        <Link href="/billing">{t("realtime.topUpLink")}</Link>
+                                    </Button>
+                                )}
+                            </div>
+                        )}
                     </div>
                 </aside>
             </div>
