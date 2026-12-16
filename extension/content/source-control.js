@@ -19,20 +19,6 @@ export async function controlSource(action, data = {}) {
   if (action !== 'detach' && (!state.video.isConnected || state.url !== location.href)) throw new Error('Video nguồn đã thay đổi. Dừng và bắt đầu phiên mới.');
   const video = state.video;
   if (action === 'capture-audio') { video.muted = false; video.volume = 1; }
-  if (action === 'offer') {
-    state.stream = video.captureStream();
-    if (!state.stream.getVideoTracks().length) throw new Error('Chưa lấy được hình hoặc tiếng. Phát video vài giây rồi thử lại.');
-    state.peer = new RTCPeerConnection({ iceServers: [] });
-    for (const track of state.stream.getVideoTracks()) state.peer.addTrack(track, state.stream);
-    await state.peer.setLocalDescription(await state.peer.createOffer());
-    await new Promise((resolve, reject) => {
-      if (state.peer.iceGatheringState === 'complete') return resolve();
-      const timer = setTimeout(() => reject(new Error('Không kết nối được luồng video cục bộ.')), 10000);
-      state.peer.onicegatheringstatechange = () => { if (state.peer.iceGatheringState === 'complete') { clearTimeout(timer); resolve(); } };
-    });
-    return { description: state.peer.localDescription.toJSON() };
-  }
-  if (action === 'answer') await state.peer.setRemoteDescription(data.description);
   if (action === 'play') {
     if (document.querySelector('.html5-video-player.ad-showing')) throw new Error('Video đang phát quảng cáo. Dừng phiên và tiếp tục sau quảng cáo.');
     await video.play();
@@ -42,7 +28,6 @@ export async function controlSource(action, data = {}) {
     video.pause(); // Leave the source where capture stopped; never unexpectedly autoplay on Stop.
     state.narration?.destroy();
     state.inline?.destroy();
-    state.peer?.close(); state.stream?.getTracks().forEach((track) => track.stop());
     video.muted = state.muted; video.volume = state.volume;
     video.playbackRate = state.rate;
     delete globalThis[key];
