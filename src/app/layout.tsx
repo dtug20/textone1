@@ -24,8 +24,8 @@ export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getI18n();
   return {
     title: {
-      default: "Resonance",
-      template: "%s | Resonance",
+      default: "TexTone",
+      template: "%s | TexTone",
     },
     description: t("meta.description"),
   };
