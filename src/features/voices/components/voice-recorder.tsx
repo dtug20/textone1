@@ -36,6 +36,7 @@ export function VoiceRecorder({
 
     const {
         isRecording,
+        isProcessing,
         elapsedTime,
         audioBlob,
         containerRef,
@@ -47,8 +48,10 @@ export function VoiceRecorder({
 
     const handleStop = () => {
         stopRecording((blob) => {
-            const recordedFile = new File([blob], "recording.wav", {
-                type: "audio/wav",
+            const rawType = (blob.type || "audio/wav").split(";")[0]?.trim() || "audio/wav";
+            const ext = rawType === "audio/wav" ? "wav" : rawType === "audio/mp4" ? "m4a" : "webm";
+            const recordedFile = new File([blob], `recording.${ext}`, {
+                type: rawType,
             });
             onFileChange(recordedFile);
         });
@@ -143,6 +146,7 @@ export function VoiceRecorder({
                     <Button
                         type="button"
                         variant="destructive"
+                        disabled={isProcessing}
                         onClick={handleStop}
                     >
                         <Square className="size-3" />

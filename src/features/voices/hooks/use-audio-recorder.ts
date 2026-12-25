@@ -1,15 +1,98 @@
 import { useState, useRef, useCallback, useEffect } from "react";
-import RecordRTCType from "recordrtc";
 import WaveSurfer from "wavesurfer.js";
 import RecordPlugin from "wavesurfer.js/dist/plugins/record.esm.js";
+import { encodeMonoPcm16Wav, RECORDED_WAV_SAMPLE_RATE } from "@/lib/audio-wav";
+
+const PREFERRED_MIME_TYPES = [
+    "audio/webm;codecs=opus",
+    "audio/webm",
+    "audio/mp4",
+    "audio/ogg;codecs=opus",
+];
+
+function pickRecorderMimeType(): string {
+    if (typeof MediaRecorder === "undefined" || typeof MediaRecorder.isTypeSupported !== "function") {
+        return "";
+    }
+    return PREFERRED_MIME_TYPES.find((type) => MediaRecorder.isTypeSupported(type)) ?? "";
+}
+
+function mixToMono(audioBuffer: AudioBuffer): Float32Array {
+    const { numberOfChannels, length } = audioBuffer;
+    if (numberOfChannels === 1) {
+        return audioBuffer.getChannelData(0);
+    }
+    const mixed = new Float32Array(length);
+    for (let ch = 0; ch < numberOfChannels; ch++) {
+        const channelData = audioBuffer.getChannelData(ch);
+        for (let i = 0; i < length; i++) {
+            mixed[i] += channelData[i] / numberOfChannels;
+        }
+    }
+    return mixed;
+}
+
+async function transcodeToMonoWav(rawBlob: Blob): Promise<{ blob: Blob; duration: number | null }> {
+    const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+
+    if (!AudioCtx) {
+        return { blob: rawBlob, duration: null };
+    }
+
+    const decodeCtx = new AudioCtx();
+    try {
+        const arrayBuffer = await rawBlob.arrayBuffer();
+        const decoded = await decodeCtx.decodeAudioData(arrayBuffer);
+
+        if (decoded.length === 0 || decoded.duration <= 0) {
+            return { blob: rawBlob, duration: 0 };
+        }
+
+        const targetRate = RECORDED_WAV_SAMPLE_RATE;
+        let monoSamples: Float32Array;
+        let sampleRate = decoded.sampleRate;
+
+        if (typeof OfflineAudioContext !== "undefined" && decoded.sampleRate !== targetRate) {
+            try {
+                const frameCount = Math.max(1, Math.ceil(decoded.duration * targetRate));
+                const offline = new OfflineAudioContext(1, frameCount, targetRate);
+                const source = offline.createBufferSource();
+                source.buffer = decoded;
+                source.connect(offline.destination);
+                source.start(0);
+                const rendered = await offline.startRendering();
+                monoSamples = rendered.getChannelData(0);
+                sampleRate = rendered.sampleRate;
+            } catch {
+                monoSamples = mixToMono(decoded);
+            }
+        } else {
+            monoSamples = mixToMono(decoded);
+        }
+
+        const wavBuffer = encodeMonoPcm16Wav(monoSamples, sampleRate);
+        return {
+            blob: new Blob([wavBuffer], { type: "audio/wav" }),
+            duration: monoSamples.length / sampleRate,
+        };
+    } catch {
+        return { blob: rawBlob, duration: null };
+    } finally {
+        await decodeCtx.close().catch(() => { });
+    }
+}
 
 export function useAudioRecorder() {
     const [isRecording, setIsRecording] = useState(false);
+    const [isProcessing, setIsProcessing] = useState(false);
     const [elapsedTime, setElapsedTime] = useState(0);
     const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
     const [error, setError] = useState<"micDenied" | "micFailed" | null>(null);
 
-    const recorderRef = useRef<RecordRTCType | null>(null);
+    const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+    const chunksRef = useRef<Blob[]>([]);
     const streamRef = useRef<MediaStream | null>(null);
     const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
     const containerRef = useRef<HTMLDivElement | null>(null);
@@ -34,9 +117,19 @@ export function useAudioRecorder() {
             timerRef.current = null;
         }
 
-        if (recorderRef.current) {
-            recorderRef.current.destroy();
-            recorderRef.current = null;
+        const mr = mediaRecorderRef.current;
+        if (mr) {
+            mr.ondataavailable = null;
+            mr.onstop = null;
+            mr.onerror = null;
+            if (mr.state !== "inactive") {
+                try {
+                    mr.stop();
+                } catch {
+                    // Ignore stop errors during teardown
+                }
+            }
+            mediaRecorderRef.current = null;
         }
 
         if (streamRef.current) {
@@ -46,6 +139,12 @@ export function useAudioRecorder() {
 
         destroyWaveSurfer();
     }, [destroyWaveSurfer]);
+
+    useEffect(() => {
+        return () => {
+            cleanup();
+        };
+    }, [cleanup]);
 
     useEffect(() => {
         if (!isRecording || !containerRef.current || !streamRef.current) return;
@@ -84,6 +183,7 @@ export function useAudioRecorder() {
             setError(null);
             setAudioBlob(null);
             setElapsedTime(0);
+            chunksRef.current = [];
 
             const stream = await navigator.mediaDevices.getUserMedia({
                 audio: true,
@@ -91,29 +191,29 @@ export function useAudioRecorder() {
 
             streamRef.current = stream;
 
-            const { default: RecordRTC, StereoAudioRecorder } = await import(
-                "recordrtc"
+            const mimeType = pickRecorderMimeType();
+            const mediaRecorder = new MediaRecorder(
+                stream,
+                mimeType ? { mimeType } : undefined,
             );
 
-            const recorder = new RecordRTC(stream, {
-                recorderType: StereoAudioRecorder,
-                mimeType: "audio/wav",
-                numberOfAudioChannels: 1,
-                desiredSampRate: 44100,
-            });
+            mediaRecorder.ondataavailable = (event) => {
+                if (event.data && event.data.size > 0) {
+                    chunksRef.current.push(event.data);
+                }
+            };
 
-            recorderRef.current = recorder;
-            recorder.startRecording();
+            mediaRecorderRef.current = mediaRecorder;
+            mediaRecorder.start(250);
             setIsRecording(true);
 
             const startTime = Date.now();
             timerRef.current = setInterval(() => {
                 setElapsedTime((Date.now() - startTime) / 1000);
             }, 100);
-
-        } catch (error) {
+        } catch (err) {
             cleanup();
-            if (error instanceof DOMException && error.name === "NotAllowedError") {
+            if (err instanceof DOMException && err.name === "NotAllowedError") {
                 setError("micDenied");
             } else {
                 setError("micFailed");
@@ -123,23 +223,48 @@ export function useAudioRecorder() {
 
     const stopRecording = useCallback(
         (onBlob?: (blob: Blob) => void) => {
-            const recorder = recorderRef.current;
-            if (!recorder) return;
+            const mediaRecorder = mediaRecorderRef.current;
+            if (!mediaRecorder || mediaRecorder.state === "inactive") return;
 
-            recorder.stopRecording(() => {
-                const blob = recorder.getBlob();
-                setAudioBlob(blob);
+            if (timerRef.current) {
+                clearInterval(timerRef.current);
+                timerRef.current = null;
+            }
+
+            setIsProcessing(true);
+
+            mediaRecorder.onstop = async () => {
+                const rawMime = mediaRecorder.mimeType || "audio/webm";
+                const rawBlob = new Blob(chunksRef.current, { type: rawMime });
+                chunksRef.current = [];
+
                 setIsRecording(false);
                 cleanup();
+
+                const { blob, duration } = await transcodeToMonoWav(rawBlob);
+                if (duration !== null) {
+                    setElapsedTime(duration);
+                }
+                setAudioBlob(blob);
+                setIsProcessing(false);
                 onBlob?.(blob);
-            });
+            };
+
+            try {
+                mediaRecorder.requestData();
+            } catch {
+                // Some browsers disallow requestData right before stop
+            }
+            mediaRecorder.stop();
         },
         [cleanup],
     );
 
     const resetRecording = useCallback(() => {
         cleanup();
+        chunksRef.current = [];
         setIsRecording(false);
+        setIsProcessing(false);
         setElapsedTime(0);
         setAudioBlob(null);
         setError(null);
@@ -147,6 +272,7 @@ export function useAudioRecorder() {
 
     return {
         isRecording,
+        isProcessing,
         elapsedTime,
         audioBlob,
         containerRef,
@@ -155,4 +281,4 @@ export function useAudioRecorder() {
         stopRecording,
         resetRecording,
     };
-};
+}

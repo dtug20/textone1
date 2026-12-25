@@ -308,13 +308,19 @@ export function VoiceCreateForm({
 
             const response = await fetch(`/api/voices/create?${params.toString()}`, {
                 method: "POST",
-                headers: { "Content-Type": file.type },
+                headers: { "Content-Type": file.type || "audio/wav" },
                 body: file,
             });
 
             if (!response.ok) {
-                const body = await response.json();
-                throw new Error(body.error ?? t("voiceCreate.failed"));
+                const body = await response.json().catch(() => null);
+                if (body && typeof body.error === "string" && body.error) {
+                    throw new Error(body.error);
+                }
+                if (response.status === 413) {
+                    throw new Error("Audio file is too large for upload. Please keep recordings under ~4MB (around 80 seconds).");
+                }
+                throw new Error(`${t("voiceCreate.failed")} (HTTP ${response.status})`);
             }
 
             return response.json();

@@ -3,6 +3,7 @@ import { parseBuffer } from "music-metadata";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { uploadAudio } from "@/lib/r2";
+import { parseWavDurationSeconds } from "@/lib/audio-wav";
 import { isVoicePackWav } from "@/lib/voice-packs";
 import { VOICE_CATEGORIES } from "@/features/voices/data/voice-categories";
 
@@ -72,19 +73,31 @@ export async function POST(request: Request) {
     const normalizedContentType = contentType.split(";")[0]?.trim() || "audio/wav";
 
     // Validate audio format and duration
-    let duration: number;
+    const audioBytes = new Uint8Array(fileBuffer);
+    let duration = 0;
     try {
         const metadata = await parseBuffer(
-            new Uint8Array(fileBuffer),
+            audioBytes,
             { mimeType: normalizedContentType },
             { duration: true },
         );
         duration = metadata.format.duration ?? 0;
     } catch {
-        return Response.json(
-            { error: "File is not a valid audio file" },
-            { status: 422 },
-        );
+        const wavFallback = parseWavDurationSeconds(audioBytes);
+        if (wavFallback === null) {
+            return Response.json(
+                { error: "File is not a valid audio file" },
+                { status: 422 },
+            );
+        }
+        duration = wavFallback;
+    }
+
+    if (duration <= 0) {
+        const wavFallback = parseWavDurationSeconds(audioBytes);
+        if (wavFallback !== null) {
+            duration = wavFallback;
+        }
     }
 
     if (duration < MIN_AUDIO_DURATION_SECONDS) {
@@ -135,7 +148,8 @@ export async function POST(request: Request) {
             { name, message: "Voice created successfully" },
             { status: 201 },
         );
-    } catch {
+    } catch (error) {
+        console.error("[voices/create] Failed to create voice", error);
         if (createVoiceId) {
             await prisma.voice
                 .delete({
